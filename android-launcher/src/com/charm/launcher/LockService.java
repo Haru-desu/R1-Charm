@@ -44,17 +44,19 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Global controls for the R1 side button (F12) and scroll wheel.
  *
  * Wheel:  active audio from any app -> volume, even over the launcher
  *         idle launcher -> passed through to the launcher's own screens
- *         recent apps        -> steps between the app cards
+ *         recent apps        -> steps between the app cards on demand
  *         anything else      -> a synthetic swipe (the only generic way to scroll another app)
  * Button: hold -> Gemini; 1 press -> the launcher screen's own action (open app, play/pause),
  *         sleep on the watch face, Home elsewhere; with the shade open over the launcher, close the shade;
- *         2 presses -> Control Center; 3 presses -> Back.
+ *         2 presses -> native Android Quick Settings; 3 presses -> Back.
  *         While an alarm or timer rings, any press snoozes or stops it instead.
  */
 public class LockService extends AccessibilityService {
@@ -70,12 +72,13 @@ public class LockService extends AccessibilityService {
     private static final String SYSTEM_UI = "com.android.systemui";
     /** Android's own launcher: only ever in front as the recent-apps screen. */
     private static final String RECENTS = "com.android.launcher3";
-    private static final long RECENTS_SETTLE_MS = 300L;
-    private static final long RECENTS_RETRY_MS = 550L;
+    private static final long RECENTS_SETTLE_MS = 320L;
+    private static final long RECENTS_RETRY_MS = 450L;
     private static final long RECENTS_SWIPE_MS = 160L;
     private static final String GEMINI = "com.google.android.apps.bard";
     /** The Google app hosts Gemini's screens. */
     private static final String GEMINI_HOST = "com.google.android.googlequicksearchbox";
+    private static final String GEMINI_LIVE_BTN_ID = GEMINI_HOST + ":id/assistant_robin_input_voice_chat_button_compose";
     /** LineageOS Aperture camera: single PTT snaps shutter, wheel zooms viewfinder, double-tap exits Home. */
     private static final String CAMERA = "org.lineageos.aperture";
     /** LineageOS Glimpse gallery: wheel pages horizontally in full-screen photo viewer, scrolls vertically in grid. */
@@ -142,22 +145,50 @@ public class LockService extends AccessibilityService {
 
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) { stopLiveWait(); stopAccelRotate(); }
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) { stopLiveWait(); stopAccelRotate(); cancelCenterRecents(); }
             else if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) syncAutoRotate(foregroundPkg);
         }
     };
     private boolean screenReceiverRegistered = false;
-    private int centerTries = 0, emptyChecks = 0;
     private int tapCount = 0;
     private boolean f12Held = false;
     private boolean f12StartedInCamera = false;
     private long cameraEnteredMs = 0L;
     private long recentsEnteredMs = 0L;
+    private int centerRecentsTries = 0;
+    private final Runnable centerRecents = new Runnable() {
+        @Override public void run() {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (!RECENTS.equals(foregroundPkg) || pm == null || !pm.isInteractive()) {
+                centerRecentsTries = 0;
+                return;
+            }
+            if (recentsCard(0)) {
+                centerRecentsTries = 0;
+                return;
+            }
+            if (recentsCard(-1) && !recentsSwiping) {
+                scrollRecents(true);
+            }
+            if (--centerRecentsTries > 0) {
+                handler.postDelayed(this, RECENTS_RETRY_MS);
+            }
+        }
+    };
+
+    private void scheduleCenterRecents() {
+        cancelCenterRecents();
+        centerRecentsTries = 3;
+        handler.postDelayed(centerRecents, RECENTS_SETTLE_MS);
+    }
     private Runnable holdLaunch = null;
     private Runnable tapCommit = null;
     private WindowManager wm = null;
-    private View scrollBar = null;
-    private Runnable hideScrollBar = null;
+
+    private void cancelCenterRecents() {
+        centerRecentsTries = 0;
+        handler.removeCallbacks(centerRecents);
+    }
 
     /** Turns the screen off. Returns false if the accessibility service is not running. */
     static boolean sleepNow() {
@@ -165,10 +196,22 @@ public class LockService extends AccessibilityService {
         return s != null && s.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
     }
 
-    /** Opens the recent-apps screen. Returns false if the accessibility service is not running. */
+    /** Opens Android's native recent-apps screen. Returns false if the accessibility service is not running. */
     static boolean openRecents() {
         LockService s = instance;
         return s != null && s.performGlobalAction(GLOBAL_ACTION_RECENTS);
+    }
+
+    /** Opens Android's native notification shade. Returns false if the accessibility service is not running. */
+    static boolean openNotifications() {
+        LockService s = instance;
+        return s != null && s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+    }
+
+    /** Opens Android's native Quick Settings shade. Returns false if the accessibility service is not running. */
+    static boolean openQuickSettings() {
+        LockService s = instance;
+        return s != null && s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
     }
 
     static boolean isRunning() { return instance != null; }
@@ -253,6 +296,12 @@ public class LockService extends AccessibilityService {
     }
 
     @Override
+    public void onDestroy() {
+        liveBg.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
     public boolean onUnbind(Intent intent) {
         instance = null;
         restoreAutoRotate();
@@ -261,6 +310,7 @@ public class LockService extends AccessibilityService {
             screenReceiverRegistered = false;
         }
         stopLiveWait();
+        cancelCenterRecents();
         hideMessage();
         changed();
         return super.onUnbind(intent);
@@ -284,10 +334,13 @@ public class LockService extends AccessibilityService {
         boolean wasRecents = RECENTS.equals(foregroundPkg);
         foregroundPkg = p;
         if (CAMERA.equals(p) && !wasCamera) cameraEnteredMs = SystemClock.uptimeMillis();
-        if (RECENTS.equals(p) && !wasRecents) recentsEnteredMs = SystemClock.uptimeMillis();
+        if (RECENTS.equals(p) && !wasRecents) {
+            recentsEnteredMs = SystemClock.uptimeMillis();
+            scheduleCenterRecents();
+        } else if (!RECENTS.equals(p) && wasRecents) {
+            cancelCenterRecents();
+        }
         syncAutoRotate(p);
-        handler.removeCallbacks(centerRecents);
-        if (RECENTS.equals(p)) centerRecentsSoon();
     }
 
     /**
@@ -427,6 +480,7 @@ public class LockService extends AccessibilityService {
             }
             // The press moves on to something else: drop queued scrolling and a Live launch still waiting for its button.
             pendingDetents = 0;
+            cancelCenterRecents();
             stopLiveWait();
             hideMessage();
             holdLaunch = () -> { f12Held = true; tapCount = 0; Haptics.play(this, "ptt_start"); openGeminiLive(); };
@@ -451,41 +505,14 @@ public class LockService extends AccessibilityService {
                     if (silenceAlarm()) return;
                     if (taps == 1) singlePress(allowShutter);
                     else if (cameraInFront()) { Haptics.play(this, "tick"); performGlobalAction(GLOBAL_ACTION_HOME); }
-                    else { Haptics.play(this, "confirm"); openControlCenter(); }
+                    else if (shadeOpen()) { Haptics.play(this, "tick"); performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE); }
+                    else { Haptics.play(this, "confirm"); performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); }
                 };
                 handler.postDelayed(tapCommit, MULTI_TAP_MS);
             }
             return true;
         }
         return true;
-    }
-
-    /**
-     * Opened from the watch face, recents starts on an empty page (the launcher's own, hidden task) with the
-     * newest app almost off the left edge. Bring that card to the middle, ready to swipe up. Runs only while
-     * recents is in front and the screen is on.
-     */
-    private final Runnable centerRecents = new Runnable() {
-        @Override public void run() {
-            PowerManager pm = getSystemService(PowerManager.class);
-            if (!RECENTS.equals(foregroundPkg) || pm == null || !pm.isInteractive()) return;
-            boolean middle = recentsCard(0), older = recentsCard(-1);
-            // A swipe during the opening animation is ignored, so try a few times.
-            if (middle) centerTries = 0;
-            else if (older && centerTries-- > 0) scrollRecents(true);
-            // Closing the last app leaves an empty screen and sends no event: go back to the watch face.
-            boolean empty = !middle && !older && !recentsCard(1) && recentsRoot() != null;
-            emptyChecks = empty ? emptyChecks + 1 : 0;
-            if (emptyChecks >= 2) performGlobalAction(GLOBAL_ACTION_HOME);
-            else handler.postDelayed(this, RECENTS_RETRY_MS);
-        }
-    };
-
-    private void centerRecentsSoon() {
-        centerTries = 4;
-        emptyChecks = 0;
-        handler.removeCallbacks(centerRecents);
-        handler.postDelayed(centerRecents, RECENTS_SETTLE_MS);
     }
 
     /** Wheel down: older app. Wheel up: newer app, returning Home from the newest card (after 450 ms guard). */
@@ -499,7 +526,6 @@ public class LockService extends AccessibilityService {
         }
         if (!recentsCard(older ? -1 : 1) || !scrollRecents(older)) return;
         Haptics.play(this, "detent");
-        centerRecentsSoon();  // in case the swipe still left the empty page in the middle
     }
 
     /** Opens the centered app card in Android's real Recents screen on single button press. */
@@ -644,6 +670,7 @@ public class LockService extends AccessibilityService {
     private final boolean[] wheelConsumed = new boolean[2];
 
     private boolean routeWheel(boolean up) {
+        cancelCenterRecents();
         WheelPolicy.Route audio = audioRoute();
         if (audio != WheelPolicy.Route.NAVIGATE) {
             pendingDetents = 0;
@@ -826,7 +853,6 @@ public class LockService extends AccessibilityService {
         scrollPkg = foregroundPkg;
         pendingDetents += scrollDown ? 1 : -1;
         if (!scrollInFlight) dispatchNextScroll();
-        flashScrollIndicator();
     }
 
     private void dispatchNextScroll() {
@@ -873,120 +899,208 @@ public class LockService extends AccessibilityService {
         if (!scrollInFlight) pendingDetents = 0;
     }
 
-    private void flashScrollIndicator() {
-        if (wm == null) return;
-        handler.post(() -> {
-            if (scrollBar == null) {
-                scrollBar = new View(this);
-                scrollBar.setBackground(Ui.rounded(Ui.ACCENT, 3f));
-                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                        6, 90, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                        PixelFormat.TRANSLUCENT);
-                lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-                lp.x = 6;
-                try { wm.addView(scrollBar, lp); } catch (Exception ignored) {}
-            } else {
-                scrollBar.setVisibility(View.VISIBLE);
-            }
-            if (hideScrollBar != null) handler.removeCallbacks(hideScrollBar);
-            hideScrollBar = () -> { if (scrollBar != null) scrollBar.setVisibility(View.GONE); };
-            handler.postDelayed(hideScrollBar, 450L);
-        });
-    }
+    /** Orb or side-button hold: open Gemini behind a seamless pixel-matched Orb veil and click Live off the main thread. */
+    static boolean openGeminiLive() { return openGeminiLive(null); }
 
-    private void openControlCenter() {
-        Intent i = new Intent(this, ControlCenterActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        try { startActivity(i); } catch (Exception ignored) {}
-    }
-
-    /** Orb or side-button hold: open Gemini, show a subtle status pill, then press "Open Gemini Live". */
-    static boolean openGeminiLive() {
+    static boolean openGeminiLive(Rect anchor) {
         LockService s = instance;
         if (s == null) return false;
         s.stopLiveWait();
         s.hideMessage();
+        final int seq = ++s.liveSeq;
+        s.liveRetryClicks = 0;
+        s.liveActiveSinceMs = 0L;
         s.liveDeadline = SystemClock.uptimeMillis() + LIVE_WAIT_MS;
         s.geminiSeen = false;
         s.keepScreenOn();
-        s.showLiveStatus();
-        if (!s.launchGemini()) {
-            s.stopLiveWait();
-            return false;
-        }
-        s.handler.postDelayed(s.liveTry, 175L);
+        s.showLiveStatus(anchor);
+        s.pendingLaunch = () -> {
+            if (seq != s.liveSeq) return;
+            if (!s.launchGemini()) { s.stopLiveWait(); return; }
+            s.scheduleLiveTry(seq, 230L);
+        };
+        s.handler.postDelayed(s.pendingLaunch, 90L);
         return true;
     }
 
+    private final ExecutorService liveBg = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "CharmLivePoll");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile int liveSeq = 0;
+    private Runnable pendingLaunch;
+    private Runnable pendingLiveTry;
+    private Runnable pendingRevealLive;
     private long liveDeadline;
     private boolean geminiSeen;
-    private final Runnable liveTry = new Runnable() {
-        @Override public void run() {
-            if (!keepTrying()) stopLiveWait();
-        }
+    private int liveRetryClicks = 0;
+    private long liveActiveSinceMs = 0L;
+    private LiveTransition liveStatus;
+    private long liveClickedAt;
+    private final Runnable uncover = this::hideLiveStatus;
 
-        private boolean keepTrying() {
-            boolean gemini = GEMINI_HOST.equals(foregroundPkg) || GEMINI.equals(foregroundPkg);
-            PowerManager pm = getSystemService(PowerManager.class);
-            // The user left Gemini or the screen went off: stop, with nothing to report.
-            if ((geminiSeen && !gemini) || pm == null || !pm.isInteractive()) return false;
-            geminiSeen |= gemini;
-            if (pressLiveButton()) {
-                // Android accepts the click before Gemini closes its editor and starts capture.
-                liveClickedAt = SystemClock.uptimeMillis();
-                handler.postDelayed(revealLive, 160L);
-                return true;
+    private void scheduleLiveTry(final int seq, long delayMs) {
+        if (pendingLiveTry != null) handler.removeCallbacks(pendingLiveTry);
+        pendingLiveTry = () -> {
+            if (seq != liveSeq) return;
+            liveBg.execute(() -> runLiveTry(seq));
+        };
+        handler.postDelayed(pendingLiveTry, delayMs);
+    }
+
+    private void scheduleRevealLive(final int seq, long delayMs) {
+        if (pendingRevealLive != null) handler.removeCallbacks(pendingRevealLive);
+        pendingRevealLive = () -> {
+            if (seq != liveSeq) return;
+            liveBg.execute(() -> runRevealLive(seq));
+        };
+        handler.postDelayed(pendingRevealLive, delayMs);
+    }
+
+    /** Closes LatinIME's fullscreen extract editor by clicking its own Done action (never presses Back on Gemini). */
+    private boolean dismissExtractEditor() {
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) return false;
+            for (AccessibilityWindowInfo w : windows) {
+                if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r == null) continue;
+                List<AccessibilityNodeInfo> actions = r.findAccessibilityNodeInfosByViewId("android:id/inputExtractAction");
+                if (actions != null) {
+                    for (AccessibilityNodeInfo a : actions) {
+                        if (a != null && a.isVisibleToUser() && a.isEnabled()
+                                && a.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    }
+                }
+                List<AccessibilityNodeInfo> done = r.findAccessibilityNodeInfosByText("Done");
+                if (done != null) {
+                    for (AccessibilityNodeInfo d : done) {
+                        if (d != null && d.isVisibleToUser() && d.isEnabled() && d.isClickable()
+                                && d.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    }
+                }
             }
-            // No button but the microphone is in use: Live (or dictation) is already running.
-            AudioManager am = getSystemService(AudioManager.class);
-            if (gemini && am != null && !am.getActiveRecordingConfigurations().isEmpty()) return false;
-            if (android.os.SystemClock.uptimeMillis() < liveDeadline) { handler.postDelayed(this, SystemClock.uptimeMillis() < liveDeadline - LIVE_WAIT_MS + 2200L ? 100L : 300L); return true; }
-            Log.w(TAG, "Gemini Live button not found, fg=" + foregroundPkg);
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private void runRevealLive(final int seq) {
+        if (seq != liveSeq || liveStatus == null || !isGemini(foregroundPkg)) {
+            handler.post(() -> { if (seq == liveSeq) stopLiveWait(); });
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        long elapsed = now - liveClickedAt;
+        boolean active = geminiLiveActive();
+        int imeTop = imeTopPx();
+        if (elapsed >= 650L && !active && liveRetryClicks < 2) {
+            liveRetryClicks++;
+            liveClickedAt = now;
+            liveActiveSinceMs = 0L;
+            if (dismissExtractEditor()) {
+                handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 220L); });
+                return;
+            }
+            pressLiveButton(seq);
+            handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 200L); });
+            return;
+        }
+        if (active && imeTop <= 0) {
+            if (liveActiveSinceMs == 0L) liveActiveSinceMs = now;
+            // Let Gemini's glowing Live bar finish its entrance layout before smoothly fading the veil.
+            if (now - liveActiveSinceMs < 260L && elapsed < 2000L) {
+                handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 65L); });
+                return;
+            }
+            handler.post(() -> {
+                if (seq != liveSeq) return;
+                fadeLiveStatus();
+                stopLiveWaitKeepFade();
+            });
+            return;
+        }
+        liveActiveSinceMs = 0L;
+        if (elapsed < 2000L) {
+            handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 70L); });
+            return;
+        }
+        handler.post(() -> {
+            if (seq != liveSeq) return;
+            fadeLiveStatus();
+            stopLiveWaitKeepFade();
+        });
+    }
+
+    private void runLiveTry(final int seq) {
+        if (seq != liveSeq) return;
+        boolean gemini = isGemini(foregroundPkg);
+        PowerManager pm = getSystemService(PowerManager.class);
+        if ((geminiSeen && !gemini) || pm == null || !pm.isInteractive()) {
+            handler.post(() -> { if (seq == liveSeq) stopLiveWait(); });
+            return;
+        }
+        geminiSeen |= gemini;
+        if (pressLiveButton(seq)) {
+            liveClickedAt = SystemClock.uptimeMillis();
+            liveActiveSinceMs = 0L;
+            handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 140L); });
+            return;
+        }
+        AudioManager am = getSystemService(AudioManager.class);
+        if (gemini && am != null && !am.getActiveRecordingConfigurations().isEmpty()) {
+            handler.post(() -> {
+                if (seq != liveSeq) return;
+                fadeLiveStatus();
+                stopLiveWaitKeepFade();
+            });
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now < liveDeadline) {
+            long delay = now < liveDeadline - LIVE_WAIT_MS + 2500L ? 110L : 260L;
+            handler.post(() -> { if (seq == liveSeq) scheduleLiveTry(seq, delay); });
+            return;
+        }
+        Log.w(TAG, "Gemini Live button not found, fg=" + foregroundPkg);
+        handler.post(() -> {
+            if (seq != liveSeq) return;
             Haptics.play(LockService.this, "confirm");
             showMessage(geminiSeen ? "Live didn't start\nTap Gemini's Live button" : "Gemini didn't open\nTry the orb again");
-            return false;
-        }
-    };
+            stopLiveWait();
+        });
+    }
 
     /** Invisible; holds the screen on during the wait, which can outlast the screen-off timer (15 s at its shortest). */
     private View screenKeeper;
-    private LiveTransition liveStatus;
-    private long liveClickedAt;
-    private final Runnable revealLive = new Runnable() {
-        @Override public void run() {
-            long elapsed = SystemClock.uptimeMillis() - liveClickedAt;
-            if (liveStatus == null || !isGemini(foregroundPkg)) { stopLiveWait(); return; }
-            if (elapsed < 1700L && (elapsed < 450L || imeTopPx() > 0 || !geminiLiveActive())) {
-                handler.postDelayed(this, 85L);
-                return;
-            }
-            fadeStatus();
-            stopLiveWait();
-        }
-    };
 
     private static boolean isGemini(String pkg) {
         return GEMINI_HOST.equals(pkg) || GEMINI.equals(pkg);
     }
-    private final Runnable uncover = this::hideLiveStatus;
 
-    private void stopLiveWait() {
-        handler.removeCallbacks(liveTry);
-        handler.removeCallbacks(revealLive);
-        hideLiveStatus();
+    private void stopLiveWaitKeepFade() {
+        liveSeq++;
+        liveRetryClicks = 0;
+        liveActiveSinceMs = 0L;
+        if (pendingLaunch != null) { handler.removeCallbacks(pendingLaunch); pendingLaunch = null; }
+        if (pendingLiveTry != null) { handler.removeCallbacks(pendingLiveTry); pendingLiveTry = null; }
+        if (pendingRevealLive != null) { handler.removeCallbacks(pendingRevealLive); pendingRevealLive = null; }
         if (screenKeeper == null) return;
         try { wm.removeView(screenKeeper); } catch (Exception ignored) {}
         screenKeeper = null;
     }
 
-    // Cover only the short app/keyboard transition. No touch passes through to hidden UI.
-    private void showLiveStatus() {
+    private void stopLiveWait() {
+        stopLiveWaitKeepFade();
+        hideLiveStatus();
+    }
+
+    private void showLiveStatus(Rect anchor) {
         if (wm == null) return;
-        LiveTransition orb = new LiveTransition(this);
-        orb.setBackgroundColor(android.graphics.Color.BLACK);
-        orb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        orb.setOnClickListener(v -> stopLiveWait());
+        LiveTransition veil = new LiveTransition(this, anchor);
+        veil.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        veil.setOnClickListener(v -> stopLiveWait());
         WindowManager.LayoutParams lp = overlay(-1, -1);
         lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         lp.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -994,30 +1108,34 @@ public class LockService extends AccessibilityService {
         lp.setFitInsetsTypes(0);
         lp.setTitle("Charm Live transition");
         try {
-            wm.addView(orb, lp);
-            liveStatus = orb;
-            orb.begin();
-            handler.postDelayed(uncover, 3500L);
-        } catch (RuntimeException e) { hideLiveStatus(); }
+            wm.addView(veil, lp);
+            liveStatus = veil;
+            veil.begin();
+            handler.postDelayed(uncover, 3800L);
+        } catch (RuntimeException e) {
+            hideLiveStatus();
+        }
     }
 
-    private void fadeStatus() {
-        LiveTransition orb = liveStatus;
-        if (orb == null) return;
+    private void fadeLiveStatus() {
+        LiveTransition veil = liveStatus;
+        if (veil == null) return;
         liveStatus = null;
         handler.removeCallbacks(uncover);
-        orb.setClickable(false);
-        orb.animate().alpha(0f).setDuration(170L).withEndAction(() -> removeStatus(orb)).start();
+        veil.setClickable(false);
+        veil.animate().cancel();
+        veil.animate().alpha(0f).setDuration(240L).setInterpolator(Ui.EMPHASIZED)
+                .withLayer().withEndAction(() -> removeLiveStatus(veil)).start();
     }
 
-    private void removeStatus(LiveTransition orb) {
-        orb.stop();
-        try { wm.removeView(orb); } catch (RuntimeException ignored) {}
+    private void removeLiveStatus(LiveTransition veil) {
+        veil.stop();
+        try { wm.removeView(veil); } catch (RuntimeException ignored) {}
     }
 
     private void hideLiveStatus() {
         handler.removeCallbacks(uncover);
-        if (liveStatus != null) removeStatus(liveStatus);
+        if (liveStatus != null) removeLiveStatus(liveStatus);
         liveStatus = null;
     }
 
@@ -1045,10 +1163,10 @@ public class LockService extends AccessibilityService {
     private void showMessage(String text) {
         hideMessage();
         if (wm == null) return;
-        TextView t = Ui.text(this, text, 22f, Ui.BOLD, Ui.ON_AMBER);
-        t.setPadding(28, 20, 28, 20);
-        t.setLineSpacing(6f, 1f);
-        t.setBackground(Ui.rounded(Ui.AMBER_TONAL, 28f));
+        TextView t = Ui.text(this, text, Ui.sc(this, 22f), Ui.BOLD, Ui.ON_AMBER);
+        t.setPadding(Ui.sc(this, 28), Ui.sc(this, 20), Ui.sc(this, 28), Ui.sc(this, 20));
+        t.setLineSpacing(Ui.sc(this, 6f), 1f);
+        t.setBackground(Ui.rounded(Ui.AMBER_TONAL, Ui.sc(this, 28f)));
         WindowManager.LayoutParams lp = overlay(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT);
         lp.gravity = Gravity.CENTER;
@@ -1064,32 +1182,100 @@ public class LockService extends AccessibilityService {
         message = null;
     }
 
-    private boolean pressLiveButton() {
-        AccessibilityNodeInfo root;
-        try { root = getRootInActiveWindow(); } catch (Exception e) { return false; }
-        if (root == null || root.getPackageName() == null
-                || !isGemini(root.getPackageName().toString())) return false;
-        AccessibilityNodeInfo live = findByDescription(root, "Open Gemini Live", 0);
-        if (live == null || !live.isVisibleToUser() || !live.isEnabled()) return false;
-        for (AccessibilityNodeInfo n = live; n != null; n = n.getParent()) {
-            if (n.isClickable()) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        }
-        Rect r = new Rect();
-        live.getBoundsInScreen(r);
-        if (r.isEmpty()) return false;
-        hideLiveStatus();
-        Path tap = new Path();
-        tap.moveTo(r.exactCenterX(), r.exactCenterY());
-        return dispatchGesture(new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(tap, 0, 60)).build(), null, null);
+    private AccessibilityNodeInfo geminiRoot() {
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null && active.getPackageName() != null
+                    && isGemini(active.getPackageName().toString())) return active;
+        } catch (Exception ignored) {}
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            if (windows == null) return null;
+            for (AccessibilityWindowInfo w : windows) {
+                if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null
+                        && isGemini(r.getPackageName().toString())) return r;
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
-    private static AccessibilityNodeInfo findByDescription(AccessibilityNodeInfo n, String desc, int depth) {
-        if (n == null || depth > 40) return null;
-        CharSequence d = n.getContentDescription();
-        if (d != null && desc.contentEquals(d)) return n;
+    private boolean isOnScreen(AccessibilityNodeInfo n, Rect out) {
+        if (n == null || !n.isVisibleToUser() || !n.isEnabled()) return false;
+        n.getBoundsInScreen(out);
+        if (out.width() <= 0 || out.height() <= 0) return false;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return out.right > 0 && out.bottom > 0 && out.left < dm.widthPixels && out.top < dm.heightPixels;
+    }
+
+    private boolean pressLiveButton(final int seq) {
+        AccessibilityNodeInfo root = geminiRoot();
+        if (root == null) return false;
+        Rect liveBounds = new Rect();
+        AccessibilityNodeInfo live = null;
+        boolean byId = false;
+        // Fast path: 1 Binder IPC via view ID instead of traversing 400+ nodes.
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(GEMINI_LIVE_BTN_ID);
+        if (nodes != null) {
+            for (AccessibilityNodeInfo candidate : nodes) {
+                if (isOnScreen(candidate, liveBounds)) { live = candidate; byId = true; break; }
+            }
+        }
+        if (live == null) {
+            live = findByDescription(root, "Open Gemini Live", 0, liveBounds);
+        }
+        if (live == null) return false;
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "live node found byId=" + byId + " bounds=" + liveBounds);
+        }
+        // If matched via the ComposeView container, prefer a clickable descendant inside its bounds.
+        if (byId) {
+            AccessibilityNodeInfo child = findClickableDescendant(live, liveBounds, 0);
+            if (child != null && child.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        }
+        // Otherwise walk up at most 3 ancestors without climbing into a full-width bar/container.
+        int maxW = Math.max(liveBounds.width() * 3, 160);
+        int maxH = Math.max(liveBounds.height() * 3, 160);
+        Rect pBounds = new Rect();
+        AccessibilityNodeInfo cur = live;
+        for (int up = 0; up <= 3 && cur != null; up++, cur = cur.getParent()) {
+            cur.getBoundsInScreen(pBounds);
+            if (pBounds.width() > maxW || pBounds.height() > maxH) break;
+            if (cur.isClickable() && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        }
+        final float tapX = liveBounds.exactCenterX();
+        final float tapY = liveBounds.exactCenterY();
+        handler.post(() -> {
+            if (seq != liveSeq) return;
+            hideLiveStatus();
+            Path tap = new Path();
+            tap.moveTo(tapX, tapY);
+            dispatchGesture(new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(tap, 0L, 40L)).build(), null, null);
+        });
+        return true;
+    }
+
+    private AccessibilityNodeInfo findClickableDescendant(AccessibilityNodeInfo n, Rect limit, int depth) {
+        if (n == null || depth > 8) return null;
+        Rect r = new Rect();
+        if (n.isClickable() && isOnScreen(n, r)
+                && r.left >= limit.left - 8 && r.top >= limit.top - 8
+                && r.right <= limit.right + 8 && r.bottom <= limit.bottom + 8) return n;
         for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo hit = findByDescription(n.getChild(i), desc, depth + 1);
+            AccessibilityNodeInfo hit = findClickableDescendant(n.getChild(i), limit, depth + 1);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo findByDescription(AccessibilityNodeInfo n, String desc, int depth, Rect tmp) {
+        if (n == null || depth > 64) return null;
+        CharSequence d = n.getContentDescription();
+        if (d != null && desc.contentEquals(d) && isOnScreen(n, tmp)) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findByDescription(n.getChild(i), desc, depth + 1, tmp);
             if (hit != null) return hit;
         }
         return null;

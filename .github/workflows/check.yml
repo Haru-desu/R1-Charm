@@ -18,6 +18,8 @@ jobs:
           set -euo pipefail
           if git ls-files | grep -Ei '\.(keystore|jks|p12|pem|key|apk|img|db|pfx)$'; then exit 1; fi
           bash -n scripts/grant.sh
+          bash -n scripts/tune.sh
+          bash -n scripts/preflight.sh
           sh -n scripts/r1_button.sh
           mkdir -p "$RUNNER_TEMP/tests"
           javac -d "$RUNNER_TEMP/tests" android-launcher/src/com/charm/launcher/WheelPolicy.java android-launcher/tests/WheelPolicyTest.java

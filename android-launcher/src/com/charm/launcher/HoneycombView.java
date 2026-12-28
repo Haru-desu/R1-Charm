@@ -63,6 +63,8 @@ final class HoneycombView extends View {
     private final RectF iconRect = new RectF();
     private final Path scrollPath = new Path();
     private final Path scrollSeg = new Path();
+    private PathMeasure scrollMeasure;
+    private float scrollPathLen = 0f;
     private final int touchSlop;
     private final float rowStepPx;
     private final float rowHeightPx;
@@ -158,7 +160,7 @@ final class HoneycombView extends View {
             topFade.setShader(new LinearGradient(0f, 0f, 0f, Ui.sc(getContext(), 96f),
                     new int[]{Ui.BG, Ui.BG, Ui.withAlpha(Ui.BG, 0f)},
                     new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
-            bottomFade.setShader(new LinearGradient(0f, h - Ui.sc(getContext(), 72f), 0f, h,
+            bottomFade.setShader(new LinearGradient(0f, h - Ui.sc(getContext(), 52f), 0f, h,
                     Ui.withAlpha(Ui.BG, 0f), Ui.BG, Shader.TileMode.CLAMP));
         }
 
@@ -188,7 +190,7 @@ final class HoneycombView extends View {
             // Wear OS 6 TransformingLazyColumn scaling & smooth readability across all visible rows
             float focusAmt = Math.max(0f, 1f - absD);
             float scale = Math.max(0.84f, 1f - absD * 0.042f);
-            float alpha = Math.max(0.34f, 1f - Math.max(0f, absD - 0.5f) * 0.14f);
+            float alpha = Math.max(0.48f, 1f - Math.max(0f, absD - 0.5f) * 0.14f);
 
             float y = centerY + delta * rowStepPx * (1f - Math.min(0.06f, absD * 0.015f));
             float pillW = baseW * scale;
@@ -212,7 +214,7 @@ final class HoneycombView extends View {
             float iconTop = y - iconSize / 2f;
             iconRect.set(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize);
 
-            float colorT = Math.max(0f, Math.min(1f, 1f - absD * 0.9f));
+            float colorT = Math.max(0f, Math.min(1f, 1f - absD * 1.15f));
             if (colorT < 1f || app.mono == app.color) {
                 iconPaint.setAlpha(Math.round(alpha * 255));
                 c.drawBitmap(app.mono, null, iconRect, iconPaint);
@@ -242,26 +244,32 @@ final class HoneycombView extends View {
 
         // Top & bottom atmospheric edge fades so rows glide smoothly behind the header
         c.drawRect(0f, 0f, w, Ui.sc(getContext(), 96f), topFade);
-        c.drawRect(0f, h - Ui.sc(getContext(), 72f), w, h, bottomFade);
+        c.drawRect(0f, h - Ui.sc(getContext(), 52f), w, h, bottomFade);
 
         drawScrollArc(c);
     }
 
-    private void drawScrollArc(Canvas c) {
-        if (apps.size() < 2) return;
-        float x = getWidth() - 12f;
-        float top = getHeight() * 0.34f;
-        float h = getHeight() * 0.32f;
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        if (w <= 0 || h <= 0) { scrollMeasure = null; scrollPathLen = 0f; return; }
+        float x = w - Ui.sc(getContext(), 12f);
+        float top = h * 0.34f;
+        float arcH = h * 0.32f;
         scrollPath.reset();
         scrollPath.moveTo(x, top);
-        scrollPath.quadTo(x + 7f, top + h / 2f, x, top + h);
+        scrollPath.quadTo(x + Ui.sc(getContext(), 7f), top + arcH / 2f, x, top + arcH);
+        scrollMeasure = new PathMeasure(scrollPath, false);
+        scrollPathLen = scrollMeasure.getLength();
+    }
+
+    private void drawScrollArc(Canvas c) {
+        if (apps.size() < 2 || scrollMeasure == null || scrollPathLen <= 0f) return;
         c.drawPath(scrollPath, trackPaint);
-        PathMeasure pm = new PathMeasure(scrollPath, false);
-        float len = pm.getLength(), thumb = len * 0.28f;
+        float thumb = scrollPathLen * 0.28f;
         float t = Math.max(0f, Math.min(1f, scrollPos / (float) (apps.size() - 1)));
-        float start = (len - thumb) * t;
+        float start = (scrollPathLen - thumb) * t;
         scrollSeg.reset();
-        pm.getSegment(start, start + thumb, scrollSeg, true);
+        scrollMeasure.getSegment(start, start + thumb, scrollSeg, true);
         c.drawPath(scrollSeg, thumbPaint);
     }
 

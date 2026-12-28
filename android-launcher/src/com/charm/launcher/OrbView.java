@@ -4,9 +4,10 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
+import android.graphics.Path;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
@@ -29,14 +30,14 @@ final class OrbView extends View {
     enum State { IDLE, CHARGING, CONNECTING }
 
     private static final String TAG = "CharmOrb";
-    private static final long FRAME_MS = 22L;
+    private static final long FRAME_ACTIVE_MS = 22L;
+    private static final long FRAME_IDLE_MS = 33L;
 
     private static final String AGSL_SRC =
             "uniform float2 uRes;\n" +
             "uniform float  uTime;\n" +
             "uniform float  uRadius;\n" +
             "uniform float  uEnergy;\n" +
-            "uniform float  uCharge;\n" +
             "uniform float  uSquish;\n" +
             "uniform float  uRipple;\n" +
             "uniform float  uSpin;\n" +
@@ -218,6 +219,7 @@ final class OrbView extends View {
 
     private final Paint shaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path fallbackStar = new Path();
     private final float coreRadiusPx;
     private RuntimeShader shader;
 
@@ -227,7 +229,6 @@ final class OrbView extends View {
     private long startMs = SystemClock.uptimeMillis();
     private long lastTickMs = startMs;
     private float energy = 0f, targetEnergy = 0f;
-    private float chargeAmt = 0f, targetCharge = 0f;
     private float squishAmt = 0f;
     private float rippleAmt = 0f;
     private float spinAccum = 0f;
@@ -242,7 +243,6 @@ final class OrbView extends View {
             float dt = Math.min(0.1f, Math.max(0f, (now - lastTickMs) / 1000f));
             lastTickMs = now;
             energy += (targetEnergy - energy) * 0.14f;
-            chargeAmt += (targetCharge - chargeAmt) * 0.10f;
             if (state == State.CONNECTING) {
                 spinAccum = (spinAccum + dt * 0.85f) % (float) (Math.PI * 2.0);
                 rippleAmt = (rippleAmt + 0.028f) % 1.0f;
@@ -258,7 +258,14 @@ final class OrbView extends View {
                 touchY *= 0.85f;
             }
             invalidate();
-            postDelayed(this, FRAME_MS);
+            long delay = FRAME_ACTIVE_MS;
+            if (state != State.CONNECTING && energy < 0.02f && rippleAmt < 0.01f
+                    && spinAccum < 0.005f && Math.abs(squishAmt) < 0.01f) {
+                float t = (now - startMs) / 1000f;
+                float cyc = ((t + 1.8f) / 7.6f) % 1f;
+                if (cyc < 0.54f) delay = FRAME_IDLE_MS;
+            }
+            postDelayed(this, delay);
         }
     };
 
@@ -278,7 +285,6 @@ final class OrbView extends View {
         if (next == null) next = State.IDLE;
         state = next;
         targetEnergy = state == State.CONNECTING ? 1.0f : 0.0f;
-        targetCharge = state == State.CHARGING ? 1.0f : 0.0f;
         if (state == State.CONNECTING) {
             if (rippleAnim != null) { rippleAnim.cancel(); rippleAnim = null; }
             if (rippleAmt <= 0.01f) rippleAmt = 0.05f;
@@ -340,11 +346,18 @@ final class OrbView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
-        if (shader == null && w > 0 && h > 0) {
-            float cx = w / 2f, cy = h / 2f, r = Math.min(cx, cy);
-            fallbackPaint.setShader(new RadialGradient(cx, cy, r,
-                    new int[]{0xFFFFFFFF, Ui.PRIMARY, Ui.G_BLUE, 0x00000000},
-                    new float[]{0f, 0.35f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+        if (w > 0 && h > 0) {
+            float r = Math.min(coreRadiusPx * 1.18f, Math.min(w, h) * 0.40f);
+            float s = 0.30f * r;
+            fallbackStar.reset();
+            fallbackStar.moveTo(0f, -r);
+            fallbackStar.cubicTo(s, -s, s, -s, r, 0f);
+            fallbackStar.cubicTo(s, s, s, s, 0f, r);
+            fallbackStar.cubicTo(-s, s, -s, s, -r, 0f);
+            fallbackStar.cubicTo(-s, -s, -s, -s, 0f, -r);
+            fallbackStar.close();
+            fallbackPaint.setShader(new SweepGradient(0f, 0f, new int[]{
+                    0xFF2E8FFF, 0xFF0DD170, 0xFFFFD105, 0xFFFF404D, 0xFF2E8FFF}, null));
         }
     }
 
@@ -353,7 +366,12 @@ final class OrbView extends View {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
         if (shader == null || !c.isHardwareAccelerated()) {
-            c.drawCircle(w / 2f, h / 2f, Math.min(w, h) / 2f, fallbackPaint);
+            c.save();
+            c.translate(w * 0.5f, h * 0.5f);
+            float pulse = 1f + 0.04f * (float) Math.sin((SystemClock.uptimeMillis() - startMs) / 260.0);
+            c.scale(pulse, pulse);
+            c.drawPath(fallbackStar, fallbackPaint);
+            c.restore();
             return;
         }
         float t = (SystemClock.uptimeMillis() - startMs) / 1000f;
@@ -362,7 +380,6 @@ final class OrbView extends View {
         shader.setFloatUniform("uTime", t);
         shader.setFloatUniform("uRadius", r);
         shader.setFloatUniform("uEnergy", energy);
-        shader.setFloatUniform("uCharge", chargeAmt);
         shader.setFloatUniform("uSquish", squishAmt);
         shader.setFloatUniform("uRipple", rippleAmt);
         shader.setFloatUniform("uSpin", spinAccum);

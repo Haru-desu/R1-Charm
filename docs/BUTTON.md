@@ -1,6 +1,6 @@
 # Side button on Android 14
 
-**Experimental.** The working R1 maps scan 116 on `mtk-kpd` to F12. The original override was unavailable. [This helper](../scripts/r1_button.sh) generates `/data/system/devices/keylayout/mtk-kpd.kl` from your active layout, retaining the other keys. The install and undo commands have not been tested on an R1. A device-specific file or another layout with higher priority may prevent this override from loading.
+**Experimental.** The working R1 maps scan 116 on `mtk-kpd` to F12. The original override was unavailable. [This helper](../scripts/r1_button.sh) generates `/data/system/devices/keylayout/mtk-kpd.kl` from your active layout, retaining the other keys. The install and undo commands have not been tested on a second R1. A device-specific file or another layout with higher priority may prevent this override from loading.
 
 **You can stop here and use touch.** Remapping removes normal power-button behavior and may prevent wake. Do this only if you already have working root via `su`, a second way to wake the screen and an authorized USB connection that works with the display off. Keep the original launcher and read [recovery](RECOVERY.md) first. Never run `adb root` on this setup.
 
@@ -36,7 +36,7 @@ Proceed only if all commands succeeded and diff shows exactly one POWER → F12 
 adb shell "su -c 'sh /data/local/tmp/r1_button.sh install $LAYOUT'"
 ```
 
-Only after the success message, run `adb reboot`. Recheck dumpsys for the new file. The raw Linux event still says KEY_POWER. Test double press for Controls, triple for Back and hold for Live. Try sleep and wake last with USB attached. Simulated key events cannot validate this service.
+Only after the success message, run `adb reboot`. Recheck dumpsys for the new file. The raw Linux event still says KEY_POWER. Test double press for native Android Quick Settings, triple for Back and hold for Gemini Live. Try sleep and wake last with USB attached. Simulated key events cannot validate this service.
 
 ## Undo before uninstalling Charm
 

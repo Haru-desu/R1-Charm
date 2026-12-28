@@ -10,12 +10,9 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
-import android.graphics.Paint;
-import android.graphics.RadialGradient;
-import android.graphics.Shader;
+import android.graphics.Rect;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -34,8 +31,6 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -50,11 +45,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Gemini Charm v8.1 Home — Zero Dead Space, Full-Canvas Proportion:
- * Sculptural 114px centered Pixel display clock, full-width living 4-color Gemini light stage,
- * full-width Live Media Mini-Player (with album art, untruncated title & inline album-tinted
- * play/pause button — morphing into a Music + Camera quick row when idle), and an adaptive
- * 3-pill bottom rail (Notifications/Audio · Apps · Controls).
+ * Gemini Charm Home — Native-First 480x640 Launcher:
+ * Keeps Android's real status bar visible edge-to-edge and delegates Quick Settings, Notifications,
+ * and Recents directly to Android SystemUI while owning the watch face, Gemini Live hero,
+ * live media mini-player, and wheel-driven app deck.
  */
 public class MainActivity extends Activity implements HoneycombView.Listener, LockService.PressTarget {
     static final String GEMINI = "com.google.android.apps.bard";
@@ -71,19 +65,16 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     private static volatile boolean gridShowing = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private HorizonBackdrop backdrop;
     private View watchFace;
-    private FrameLayout gridLayer, standLayer;
+    private FrameLayout gridLayer;
     private HoneycombView honeycomb;
-    private OrbView orb, standOrb;
-    private TextView batteryText, eventText, alarmText, offline, standStatus;
-    private LinearLayout mediaCard, idleQuickRow, leftRailPill, batteryTap;
+    private OrbView orb;
+    private TextView eventText, alarmText, offline;
+    private LinearLayout mediaCard, idleQuickRow, leftRailPill;
     private ImageView mediaArt, mediaFallbackIcon, mediaPlayIcon, leftRailIcon;
     private FrameLayout mediaPlayBtn;
     private TextView mediaTitle, mediaSub, leftRailText;
-    private BatteryGlyph batteryGlyph;
     private boolean appsDirty = false;
-    private boolean standShowing = false;
     private boolean mediaShownOnce = false;
     private MediaSessionManager sessions;
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
@@ -92,10 +83,11 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     private String lastEvent, lastAlarm;
     private boolean alarmSilent = false;
     private boolean isCharging = false;
-    private String standBatteryLabel = "Charging";
     private int noticeCount = 0;
     private String headphoneLabel = null;
     private boolean glancePending = false;
+    private Bitmap lastMediaArt = null;
+    private int lastMediaAccent = Ui.PRIMARY;
 
     private static final String BROWSER = "org.lineageos.jelly";
     private static final java.util.Set<String> HIDDEN = java.util.Set.of("com.android.calculator2", "com.android.documentsui");
@@ -114,69 +106,6 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         final long updated;
         final Bitmap mono, color;
         CachedIcon(long updated, Bitmap mono, Bitmap color) { this.updated = updated; this.mono = mono; this.color = color; }
-    }
-
-    /**
-     * Full-screen unclipped atmospheric canvas: paints both the bottom horizon glow and the wide
-     * mid-screen ambient light field across all 480x640 pixels with subtle time-of-day mood
-     * shifts (zero child-view clipping seams!).
-     */
-    private static final class HorizonBackdrop extends View {
-        private final Paint midWash = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint horizon = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean charging;
-        private int lastHour = -1;
-
-        HorizonBackdrop(Context c) { super(c); }
-
-        void setMood(boolean isCharging) {
-            int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-            if (isCharging == charging && hour == lastHour) return;
-            charging = isCharging;
-            lastHour = hour;
-            rebuild(getWidth(), getHeight());
-            invalidate();
-        }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            rebuild(w, h);
-        }
-
-        private void rebuild(int w, int h) {
-            if (w <= 0 || h <= 0) return;
-            int hour = lastHour >= 0 ? lastHour : java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-            int primaryMood, secondaryMood;
-            if (charging) {
-                primaryMood = 0x10188038;   // whisper-soft charging emerald on pure black
-                secondaryMood = 0x141A56DB;
-            } else if (hour >= 6 && hour < 12) {
-                primaryMood = 0x101A56DB;   // deep midnight sapphire
-                secondaryMood = 0x0E38BDF8;
-            } else if (hour >= 12 && hour < 18) {
-                primaryMood = 0x141A56DB;   // crisp Google midnight sapphire
-                secondaryMood = 0x102563EB;
-            } else if (hour >= 18 && hour < 22) {
-                primaryMood = 0x103B2866;   // evening deep indigo
-                secondaryMood = 0x121D4ED8;
-            } else {
-                primaryMood = 0x0E1E1B4B;   // tranquil night indigo
-                secondaryMood = 0x101A56DB;
-            }
-            // Subtle midnight aura centered behind the Gemini Charm (keeps top & edges pure #000000)
-            midWash.setShader(new RadialGradient(w * 0.5f, h * 0.49f, Math.max(w, h) * 0.42f,
-                    new int[]{primaryMood, Ui.withAlpha(secondaryMood, 0.03f), 0x00000000},
-                    new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
-            // Whisper-soft sapphire horizon rim along bottom dock
-            horizon.setShader(new RadialGradient(w * 0.5f, h * 1.12f, Math.max(w, h) * 0.48f,
-                    new int[]{secondaryMood, Ui.withAlpha(primaryMood, 0.03f), 0x00000000},
-                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            c.drawColor(Ui.BG);
-        }
     }
 
     static boolean isWatchFaceInFront() { return resumed && !gridShowing; }
@@ -214,9 +143,6 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     private static final long SERVICE_WAIT_MS = 6000L;
     private final Runnable serviceStillOff = () -> { if (resumed && !LockService.isRunning()) openAccessibilitySettings(); };
     private final Runnable resetOrbConnecting = this::syncOrbState;
-    private final Runnable restoreStandStatus = () -> {
-        if (standStatus != null) standStatus.setText(standBatteryLabel);
-    };
 
     private MediaController watched;
     private final MediaController.Callback mediaCallback = new MediaController.Callback() {
@@ -228,17 +154,14 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         FrameLayout root = new FrameLayout(this);
-        backdrop = new HorizonBackdrop(this);
-        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        root.setBackgroundColor(Ui.BG);
         watchFace = buildWatchFace();
         gridLayer = buildGrid();
-        standLayer = buildDeskStand();
         root.addView(watchFace);
         root.addView(gridLayer);
-        root.addView(standLayer);
         setContentView(root);
+        Ui.edgeToEdge(this, watchFace, gridLayer);
         showGrid(false);
-        showStand(false);
         sessions = getSystemService(MediaSessionManager.class);
 
         IntentFilter pf = new IntentFilter();
@@ -256,14 +179,11 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     protected void onResume() {
         super.onResume();
         resumed = true;
-        resetWatchFacePull(false);
         LockService.pressTarget = this;
-        hideSystemBars();
         handler.removeCallbacks(resetOrbConnecting);
         showBattery(registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
         syncOrbState();
-        if (!gridShowing && !standShowing) { orb.setActive(true); orb.pulseOnWake(); }
-        if (standShowing && standOrb != null) { standOrb.setActive(true); standOrb.pulseOnWake(); }
+        if (!gridShowing) { orb.setActive(true); orb.pulseOnWake(); }
         try { sessions.addOnActiveSessionsChangedListener(sessionsChanged, Media.listener(this)); } catch (SecurityException ignored) {}
         if (appsDirty) loadApps();
         refreshLeftRail();
@@ -284,11 +204,9 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
     protected void onPause() {
         resumed = false;
         if (orb != null) orb.setActive(false);
-        if (standOrb != null) standOrb.setActive(false);
         if (LockService.pressTarget == this) LockService.pressTarget = null;
         handler.removeCallbacks(refresher);
         handler.removeCallbacks(resetOrbConnecting);
-        handler.removeCallbacks(restoreStandStatus);
         MediaListener.observer = null;
         LockService.observer = null;
         handler.removeCallbacks(serviceStillOff);
@@ -312,9 +230,6 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     private void syncOrbState() {
         if (orb != null) orb.setState(isCharging ? OrbView.State.CHARGING : OrbView.State.IDLE);
-        if (standOrb != null) standOrb.setState(OrbView.State.CHARGING);
-        if (backdrop != null) backdrop.setMood(isCharging);
-        if (!isCharging && standShowing) showStand(false);
     }
 
     private void online(boolean yes) {
@@ -339,6 +254,7 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
             leftRailIcon.setVisibility(View.GONE);
             leftRailText.setText("Buttons off");
             leftRailText.setTextColor(Ui.ON_AMBER);
+            leftRailPill.setContentDescription("Buttons off, tap to turn on");
             leftRailPill.setOnClickListener(v -> turnOnButtonService());
             return;
         }
@@ -349,7 +265,8 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
             leftRailIcon.getDrawable().setTint(Ui.PRIMARY);
             leftRailText.setText(noticeCount == 1 ? "1 new" : noticeCount + " new");
             leftRailText.setTextColor(Ui.ON_PRIMARY_CONTAINER);
-            leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openNotices(); });
+            leftRailPill.setContentDescription(noticeCount == 1 ? "1 new notification" : noticeCount + " new notifications");
+            leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openNotifications(); });
             return;
         }
         if (headphoneLabel != null) {
@@ -359,18 +276,23 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
             leftRailIcon.getDrawable().setTint(Ui.SECONDARY);
             leftRailText.setText(headphoneLabel);
             leftRailText.setTextColor(Ui.TEXT);
-            leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openControlCenter(); });
+            leftRailPill.setContentDescription("Bluetooth audio: " + headphoneLabel);
+            leftRailPill.setOnClickListener(v -> {
+                Haptics.play(this, "tick");
+                startSafely(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            });
             return;
         }
         if (watched == null) {
-            // idleQuickRow already shows Camera, so bottom-left opens Notifications cleanly.
+            // idleQuickRow already shows Camera, so bottom-left pulls down Android's native notification shade.
             Ui.morph(leftRailPill, Ui.TILE, rad, true);
             leftRailIcon.setVisibility(View.VISIBLE);
             leftRailIcon.setImageDrawable(getDrawable(R.drawable.ic_bell).mutate());
             leftRailIcon.getDrawable().setTint(Ui.TEXT_SUB);
-            leftRailText.setText("Inbox");
+            leftRailText.setText("Alerts");
             leftRailText.setTextColor(Ui.TEXT);
-            leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openNotices(); });
+            leftRailPill.setContentDescription("Notifications");
+            leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openNotifications(); });
             return;
         }
         Ui.morph(leftRailPill, Ui.TILE, rad, true);
@@ -378,6 +300,7 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         leftRailIcon.setImageDrawable(getDrawable(R.drawable.ic_camera).mutate());
         leftRailIcon.getDrawable().setTint(Ui.PRIMARY);
         leftRailText.setText("Camera");
+        leftRailPill.setContentDescription("Camera, hold for selfie");
         leftRailPill.setOnLongClickListener(this::openSelfie);
         leftRailText.setTextColor(Ui.TEXT);
         leftRailPill.setOnClickListener(v -> { Haptics.play(this, "tick"); openCamera(); });
@@ -390,14 +313,6 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     private void openCamera() {
         CameraLaunch.open(this, false);
-    }
-
-    private boolean openCompact(String pkg) {
-        if (CAMERA.equals(pkg)) { openCamera(); return true; }
-        if (!ETAR.equals(pkg) && !G_CALENDAR.equals(pkg) && !G_CLOCK.equals(pkg)
-                && !"com.android.deskclock".equals(pkg)) return false;
-        startSafely(new Intent(this, PocketActivity.class).putExtra("source", pkg));
-        return true;
     }
 
     private void turnOnButtonService() {
@@ -420,13 +335,11 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     @Override
     public void onBackPressed() {
-        if (standShowing) { showStand(false); return; }
         if (gridShowing) showGrid(false);
     }
 
     @Override
     public boolean onPress() {
-        if (standShowing) { showStand(false); return true; }
         if (!gridShowing) return false;
         honeycomb.openFocused();
         return true;
@@ -441,23 +354,14 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         int dir = Wheel.direction(e);
         if (dir == 0) return super.dispatchKeyEvent(e);
         if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
-        if (standShowing) {
-            stepStandBrightness(dir);
-            return true;
-        }
         if (!gridShowing) {
             if (dir > 0) {
                 showGrid(true);
                 Haptics.play(this, "detent");
-            } else if (Media.current(this) != null) {
-                openNowPlaying();
-            } else if (noticeCount > 0) {
-                openNotices();
+            } else if ((Media.current(this) != null || noticeCount > 0) && LockService.openNotifications()) {
+                Haptics.play(this, "detent");
             } else if (LockService.openRecents()) {
                 Haptics.play(this, "detent");
-            } else {
-                Haptics.play(this, "detent");
-                openNotices();
             }
             return true;
         }
@@ -472,75 +376,31 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     private static final float SWIPE_UP_PX = 78f;
     private float touchX, touchY;
-    private boolean swipeTracking = false, swipeTaken = false, pullPreviewing = false;
+    private boolean swipeTracking = false, swipeTaken = false;
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             touchX = e.getX(); touchY = e.getY();
-            swipeTracking = !gridShowing && !standShowing;
+            swipeTracking = !gridShowing;
             swipeTaken = false;
-            pullPreviewing = false;
         }
         if (swipeTaken) return true;
-        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            swipeTracking = false;
-            if (pullPreviewing) { pullPreviewing = false; resetWatchFacePull(true); }
-        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) swipeTracking = false;
         if (swipeTracking && action == MotionEvent.ACTION_MOVE) {
             float up = touchY - e.getY();
-            float down = e.getY() - touchY;
             float dx = Math.abs(e.getX() - touchX);
             float thresh = Ui.sc(this, SWIPE_UP_PX);
-            if (up > Ui.sc(this, 16f) && up > 1.35f * dx) {
-                pullPreviewing = true;
-                float frac = Math.min(1f, up / Math.max(1f, thresh));
-                watchFace.animate().cancel();
-                watchFace.setTranslationY(-Ui.sc(this, 36f) * frac);
-                float sc = 1f - 0.055f * frac;
-                watchFace.setScaleX(sc);
-                watchFace.setScaleY(sc);
-                watchFace.setAlpha(1f - 0.22f * frac);
-                if (up > thresh) {
-                    swipeTaken = true;
-                    pullPreviewing = false;
-                    cancelTouch(e);
-                    Haptics.play(this, "detent");
-                    openRecents();
-                    return true;
-                }
-            } else if (pullPreviewing) {
-                pullPreviewing = false;
-                resetWatchFacePull(true);
-            }
-            if (touchY < Ui.sc(this, 120f) && down > thresh && down > 1.5f * dx) {
+            if (up > thresh && up > 1.35f * dx) {
                 swipeTaken = true;
                 cancelTouch(e);
-                Haptics.play(this, "tick");
-                openControlCenter();
+                Haptics.play(this, "detent");
+                LockService.openRecents();
                 return true;
             }
         }
-        if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && pullPreviewing) {
-            pullPreviewing = false;
-            resetWatchFacePull(true);
-        }
         return super.dispatchTouchEvent(e);
-    }
-
-    private void resetWatchFacePull(boolean animate) {
-        if (watchFace == null) return;
-        watchFace.animate().cancel();
-        if (animate) {
-            watchFace.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
-                    .setDuration(240L).setInterpolator(Ui.SPRING).start();
-        } else {
-            watchFace.setTranslationY(0f);
-            watchFace.setScaleX(1f);
-            watchFace.setScaleY(1f);
-            watchFace.setAlpha(1f);
-        }
     }
 
     private void cancelTouch(MotionEvent e) {
@@ -552,14 +412,7 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     @Override public void onOpen(ComponentName component) { launch(component); }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
-    }
-
     private void showGrid(boolean show) {
-        if (show && standShowing) showStand(false);
         gridShowing = show;
         gridLayer.animate().cancel();
         watchFace.animate().cancel();
@@ -576,63 +429,22 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
             watchFace.animate().alpha(1f).setDuration(180L).setInterpolator(Ui.EMPHASIZED).start();
             gridLayer.setVisibility(View.GONE);
             honeycomb.reset();
-            if (orb != null && resumed && !standShowing) { orb.setActive(true); orb.pulseOnWake(); }
-        }
-    }
-
-    private void showStand(boolean show) {
-        standShowing = show;
-        standLayer.animate().cancel();
-        if (show) {
-            if (orb != null) orb.setActive(false);
-            standLayer.setVisibility(View.VISIBLE);
-            standLayer.setAlpha(0f);
-            standLayer.animate().alpha(1f).setDuration(260L).setInterpolator(Ui.EMPHASIZED).start();
-            if (standOrb != null) { standOrb.setActive(true); standOrb.pulseOnWake(); }
-        } else {
-            handler.removeCallbacks(restoreStandStatus);
-            if (standOrb != null) standOrb.setActive(false);
-            standLayer.setVisibility(View.GONE);
-            if (orb != null && resumed && !gridShowing) orb.setActive(true);
-        }
-    }
-
-    /** Adjusts display brightness smoothly with the physical wheel while in Desk Stand mode. */
-    private void stepStandBrightness(int dir) {
-        if (!Settings.System.canWrite(this)) return;
-        try {
-            if (Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) {
-                Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-            }
-            int cur = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 100);
-            int next = Math.max(10, Math.min(255, cur - dir * 15));
-            if (next != cur) Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, next);
-            Haptics.play(this, "detent");
-            if (standStatus != null) {
-                int pct = Math.round(next * 100f / 255f);
-                standStatus.setText("Brightness · " + pct + "%");
-                handler.removeCallbacks(restoreStandStatus);
-                handler.postDelayed(restoreStandStatus, 1800L);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void hideSystemBars() {
-        WindowInsetsController ctrl = getWindow().getInsetsController();
-        if (ctrl != null) {
-            ctrl.hide(WindowInsets.Type.systemBars());
-            ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (orb != null && resumed) { orb.setActive(true); orb.pulseOnWake(); }
         }
     }
 
     private void triggerGeminiLive() {
         Haptics.play(this, "ptt_start");
+        Rect anchor = null;
+        if (orb != null && orb.getWidth() > 0 && orb.getHeight() > 0) {
+            int[] loc = new int[2];
+            orb.getLocationOnScreen(loc);
+            anchor = new Rect(loc[0], loc[1], loc[0] + orb.getWidth(), loc[1] + orb.getHeight());
+        }
         orb.setState(OrbView.State.CONNECTING);
         handler.removeCallbacks(resetOrbConnecting);
         handler.postDelayed(resetOrbConnecting, 5000L);
-        if (!LockService.openGeminiLive()) launch(GEMINI);
+        if (!LockService.openGeminiLive(anchor)) launch(GEMINI);
     }
 
     // ---- Zero-Dead-Space Flagship Home -------------------------------------------------------
@@ -641,16 +453,16 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(0, Ui.sc(this, 18), 0, Ui.sc(this, 22));
+        col.setPadding(0, Ui.sc(this, 8), 0, Ui.sc(this, 16));
 
-        // 1. Clean Top Status Bar
+        // 1. Sub-header below Android's real status bar (date + Offline/Charging pills only)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(Ui.sc(this, 26), 0, Ui.sc(this, 26), 0);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEE, MMM d");
         date.setFormat24Hour("EEE, MMM d");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sc(this, 19f));
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sc(this, 18f));
         date.setTypeface(Ui.MEDIUM);
         date.setTextColor(Ui.TEXT_SUB);
         topBar.addView(date, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -661,25 +473,8 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         offline.setOnClickListener(v -> startSafely(new Intent(Settings.Panel.ACTION_WIFI)));
         Ui.noFocus(offline);
         offline.setVisibility(View.GONE);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-        olp.rightMargin = Ui.sc(this, 10);
-        topBar.addView(offline, olp);
-
-        batteryTap = new LinearLayout(this);
-        batteryTap.setOrientation(LinearLayout.HORIZONTAL);
-        batteryTap.setGravity(Gravity.CENTER_VERTICAL);
-        batteryTap.setPadding(Ui.sc(this, 8), Ui.sc(this, 4), 0, Ui.sc(this, 4));
-        batteryGlyph = new BatteryGlyph(this);
-        batteryTap.addView(batteryGlyph, new LinearLayout.LayoutParams(Ui.sc(this, 25), Ui.sc(this, 13)));
-        batteryText = Ui.text(this, "", Ui.sc(this, 18f), Ui.MEDIUM, Ui.SECONDARY);
-        batteryText.setPadding(Ui.sc(this, 6), 0, 0, 0);
-        batteryTap.addView(batteryText);
-        batteryTap.setOnClickListener(v -> {
-            if (isCharging) { Haptics.play(this, "tick"); showStand(true); }
-        });
-        Ui.noFocus(batteryTap);
-        topBar.addView(batteryTap);
-        col.addView(topBar, new LinearLayout.LayoutParams(-1, Ui.sc(this, 36)));
+        topBar.addView(offline, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(topBar, new LinearLayout.LayoutParams(-1, Ui.sc(this, 34)));
 
         // 2. Sculptural Oversized 114px Centered Clock
         TextClock clock = new TextClock(this);
@@ -697,28 +492,30 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         col.addView(clock, clp);
 
         // 3. Optional Inline At-a-Glance Chips (Calendar + Alarm)
-        eventText = Ui.text(this, "", Ui.sc(this, 18f), Ui.MEDIUM, Ui.TEXT);
-        eventText.setBackground(Ui.rounded(Ui.TILE, Ui.sc(this, 20f)));
-        eventText.setPadding(Ui.sc(this, 18), Ui.sc(this, 8), Ui.sc(this, 18), Ui.sc(this, 8));
-        eventText.setMinHeight(Ui.sc(this, 38));
+        eventText = Ui.text(this, "", Ui.sc(this, 17f), Ui.MEDIUM, Ui.TEXT);
+        eventText.setBackground(Ui.rounded(Ui.TILE, Ui.sc(this, 18f)));
+        eventText.setPadding(Ui.sc(this, 16), Ui.sc(this, 6), Ui.sc(this, 16), Ui.sc(this, 6));
+        eventText.setMinHeight(Ui.sc(this, 34));
         eventText.setSingleLine(true);
         eventText.setEllipsize(TextUtils.TruncateAt.END);
-        eventText.setOnClickListener(v -> openCompact(
+        eventText.setContentDescription("Next calendar event");
+        eventText.setOnClickListener(v -> launch(
                 getPackageManager().getLaunchIntentForPackage(G_CALENDAR) != null ? G_CALENDAR : ETAR));
         Ui.noFocus(eventText);
         eventText.setVisibility(View.GONE);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
-        elp.topMargin = Ui.sc(this, 6);
+        elp.topMargin = Ui.sc(this, 4);
         elp.leftMargin = Ui.sc(this, 24);
         elp.rightMargin = Ui.sc(this, 24);
         col.addView(eventText, elp);
 
-        alarmText = Ui.text(this, "", Ui.sc(this, 17f), Ui.MEDIUM, Ui.TEXT_SUB);
-        alarmText.setBackground(Ui.rounded(Ui.TILE, Ui.sc(this, 18f)));
-        alarmText.setPadding(Ui.sc(this, 14), Ui.sc(this, 6), Ui.sc(this, 14), Ui.sc(this, 6));
-        alarmText.setMinHeight(Ui.sc(this, 34));
+        alarmText = Ui.text(this, "", Ui.sc(this, 16f), Ui.MEDIUM, Ui.TEXT_SUB);
+        alarmText.setBackground(Ui.rounded(Ui.TILE, Ui.sc(this, 16f)));
+        alarmText.setPadding(Ui.sc(this, 14), Ui.sc(this, 5), Ui.sc(this, 14), Ui.sc(this, 5));
+        alarmText.setMinHeight(Ui.sc(this, 30));
         alarmText.setSingleLine(true);
         alarmText.setEllipsize(TextUtils.TruncateAt.END);
+        alarmText.setContentDescription("Next alarm");
         alarmText.setOnClickListener(v -> {
             if (alarmSilent) startSafely(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, G_CLOCK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -728,6 +525,8 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         alarmText.setVisibility(View.GONE);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
         alp.topMargin = Ui.sc(this, 4);
+        alp.leftMargin = Ui.sc(this, 24);
+        alp.rightMargin = Ui.sc(this, 24);
         col.addView(alarmText, alp);
 
         // 4. Full-Width Living GPU AGSL Vega Hero Stage (80px core inside ~3.08x oversized bleed)
@@ -793,10 +592,14 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
             Haptics.play(this, "tick");
             Media.playPause(watched);
         });
+        mediaPlayBtn.setContentDescription("Play or pause");
         Ui.noFocus(mediaPlayBtn);
         Ui.springTouch(mediaPlayBtn);
         mediaCard.addView(mediaPlayBtn, new LinearLayout.LayoutParams(playSz, playSz));
-        mediaCard.setOnClickListener(v -> { Haptics.play(this, "tick"); openNowPlaying(); });
+        mediaCard.setOnClickListener(v -> {
+            Haptics.play(this, "tick");
+            if (watched != null) launch(watched.getPackageName());
+        });
         Ui.noFocus(mediaCard);
         Ui.springTouch(mediaCard);
         mediaCard.setVisibility(View.GONE);
@@ -805,7 +608,12 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         // Row A2: Idle Quick Duo (Music + Camera — shown cleanly when no media session is active)
         idleQuickRow = new LinearLayout(this);
         idleQuickRow.setOrientation(LinearLayout.HORIZONTAL);
-        View musicQuick = quickDockTile(R.drawable.ic_music, Ui.PRIMARY, "Music", "YT Music", () -> launch(YT_MUSIC));
+        boolean hasYtMusic = getPackageManager().getLaunchIntentForPackage(YT_MUSIC) != null;
+        View musicQuick = quickDockTile(R.drawable.ic_music, Ui.PRIMARY, "Music",
+                hasYtMusic ? "YT Music" : "Audio",
+                hasYtMusic ? () -> launch(YT_MUSIC)
+                        : () -> startSafely(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
         View camQuick = quickDockTile(R.drawable.ic_camera, Ui.TERTIARY, "Camera", "Hold for selfie", this::openCamera);
         camQuick.setOnLongClickListener(this::openSelfie);
         idleQuickRow.addView(musicQuick, new LinearLayout.LayoutParams(0, cardH, 1f));
@@ -845,6 +653,7 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         appsTxt.setPadding(Ui.sc(this, 8), 0, 0, 0);
         appsPill.addView(appsTxt);
         appsPill.setOnClickListener(v -> { Haptics.play(this, "tick"); showGrid(true); });
+        appsPill.setContentDescription("Apps");
         Ui.noFocus(appsPill);
         Ui.springTouch(appsPill);
         LinearLayout.LayoutParams appsLp = new LinearLayout.LayoutParams(0, railH, 1.0f);
@@ -853,9 +662,10 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
         FrameLayout ctrlBtn = new FrameLayout(this);
         ctrlBtn.setBackground(Ui.circle(Ui.TILE));
+        ctrlBtn.setContentDescription("Quick Settings");
         ctrlBtn.addView(Ui.icon(this, R.drawable.ic_controls, Ui.PRIMARY, Ui.sc(this, 23)),
                 new FrameLayout.LayoutParams(Ui.sc(this, 23), Ui.sc(this, 23), Gravity.CENTER));
-        ctrlBtn.setOnClickListener(v -> { Haptics.play(this, "tick"); openControlCenter(); });
+        ctrlBtn.setOnClickListener(v -> { Haptics.play(this, "tick"); openQuickSettings(); });
         Ui.noFocus(ctrlBtn);
         Ui.springTouch(ctrlBtn);
         LinearLayout.LayoutParams ctrlLp = new LinearLayout.LayoutParams(railH, railH);
@@ -891,59 +701,6 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         Ui.noFocus(box);
         Ui.springTouch(box);
         return box;
-    }
-
-    /** Ambient Desk / Charging Stand mode (tap charging battery to enter, tap anywhere to exit). */
-    private FrameLayout buildDeskStand() {
-        FrameLayout layer = new FrameLayout(this);
-        layer.setBackgroundColor(Ui.BG);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER);
-        col.setPadding(Ui.sc(this, 28), Ui.sc(this, 36), Ui.sc(this, 28), Ui.sc(this, 36));
-
-        TextClock date = new TextClock(this);
-        date.setFormat12Hour("EEEE, MMM d");
-        date.setFormat24Hour("EEEE, MMM d");
-        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sc(this, 20f));
-        date.setTypeface(Ui.MEDIUM);
-        date.setTextColor(Ui.TEXT_SUB);
-        date.setGravity(Gravity.CENTER);
-        col.addView(date, new LinearLayout.LayoutParams(-2, -2));
-
-        TextClock clock = new TextClock(this);
-        clock.setFormat12Hour("h:mm");
-        clock.setFormat24Hour("H:mm");
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sc(this, 134f));
-        clock.setTypeface(Ui.REGULAR);
-        clock.setLetterSpacing(-0.04f);
-        clock.setFontFeatureSettings("tnum");
-        clock.setIncludeFontPadding(false);
-        clock.setTextColor(Ui.TEXT);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-        clp.topMargin = Ui.sc(this, 8);
-        col.addView(clock, clp);
-
-        standOrb = new OrbView(this, Ui.sc(this, 78f));
-        standOrb.setState(OrbView.State.CHARGING);
-        standOrb.setOnClickListener(v -> { showStand(false); triggerGeminiLive(); });
-        Ui.noFocus(standOrb);
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, Ui.sc(this, 300));
-        olp.topMargin = Ui.sc(this, 2);
-        col.addView(standOrb, olp);
-
-        standStatus = Ui.text(this, "Charging", Ui.sc(this, 19f), Ui.MEDIUM, Ui.SECONDARY);
-        standStatus.setBackground(Ui.rounded(Ui.TILE, Ui.sc(this, 22f)));
-        standStatus.setPadding(Ui.sc(this, 22), Ui.sc(this, 10), Ui.sc(this, 22), Ui.sc(this, 10));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
-        slp.topMargin = Ui.sc(this, 12);
-        col.addView(standStatus, slp);
-
-        layer.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        layer.setOnClickListener(v -> { Haptics.play(this, "tick"); showStand(false); });
-        Ui.noFocus(layer);
-        layer.setVisibility(View.GONE);
-        return layer;
     }
 
     private void refreshGlance() {
@@ -1013,7 +770,11 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         boolean playing = Media.isPlaying(mc);
         MediaMetadata md = mc.getMetadata();
         Bitmap b = Media.art(md);
-        int accent = sampleAccent(b);
+        if (b != lastMediaArt) {
+            lastMediaArt = b;
+            lastMediaAccent = Ui.sampleAccent(b);
+        }
+        int accent = lastMediaAccent;
         int onAccent = Ui.onPastel(accent);
 
         if (b != null) {
@@ -1038,29 +799,8 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         Ui.morph(mediaPlayBtn, accent, Ui.sc(this, playing ? 15f : 24f), mediaShownOnce);
         mediaPlayIcon.setImageDrawable(getDrawable(playing ? R.drawable.ic_pause : R.drawable.ic_play).mutate());
         mediaPlayIcon.getDrawable().setTint(onAccent);
+        mediaPlayBtn.setContentDescription(playing ? "Pause" : "Play");
         mediaShownOnce = true;
-    }
-
-    private static int sampleAccent(Bitmap src) {
-        if (src == null) return Ui.PRIMARY;
-        try {
-            Bitmap s = Bitmap.createScaledBitmap(src, 12, 12, true);
-            float best = 0f;
-            int bestC = Ui.PRIMARY;
-            float[] hsv = new float[3];
-            for (int y = 0; y < 12; y++) {
-                for (int x = 0; x < 12; x++) {
-                    int p = s.getPixel(x, y);
-                    Color.colorToHSV(p, hsv);
-                    float sc = hsv[1] * hsv[2];
-                    if (hsv[2] > 0.25f && hsv[1] > 0.22f && sc > best) { best = sc; bestC = p; }
-                }
-            }
-            if (s != src) s.recycle();
-            return best > 0.12f ? Ui.pastelize(bestC) : Ui.PRIMARY;
-        } catch (Exception e) {
-            return Ui.PRIMARY;
-        }
     }
 
     private static int blendDark(int accent, float t) {
@@ -1072,21 +812,8 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
     private void showBattery(Intent bi) {
         if (bi == null) return;
-        int lvl = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-        int sc = bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         int status = bi.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
-        if (lvl < 0 || sc <= 0) return;
-        int pct = lvl * 100 / sc;
-        isCharging = charging;
-        int color = pct <= 15 && !charging ? Ui.ERROR_TONAL : Ui.SECONDARY;
-        batteryText.setText(pct + "%");
-        batteryText.setTextColor(color);
-        batteryGlyph.set(pct / 100f, color, charging);
-        standBatteryLabel = pct >= 100 ? "Charged · 100%" : "Charging · " + pct + "%";
-        if (standStatus != null) {
-            standStatus.setText(standBatteryLabel);
-        }
+        isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL;
         syncOrbState();
     }
 
@@ -1101,21 +828,13 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(Ui.sc(this, 18), Ui.sc(this, 16), Ui.sc(this, 24), Ui.sc(this, 10));
+        top.setPadding(Ui.sc(this, 18), Ui.sc(this, 10), Ui.sc(this, 24), Ui.sc(this, 10));
         top.addView(Ui.backCircle(this, v -> { Haptics.play(this, "tick"); showGrid(false); }));
 
         TextView title = Ui.text(this, "Apps", Ui.sc(this, 24f), Ui.MEDIUM, Ui.TEXT);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setPadding(Ui.sc(this, 14), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, Ui.sc(this, 52), 1f));
-
-        TextClock time = new TextClock(this);
-        time.setFormat12Hour("h:mm");
-        time.setFormat24Hour("H:mm");
-        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sc(this, 19f));
-        time.setTypeface(Ui.MEDIUM);
-        time.setTextColor(Ui.TEXT_SUB);
-        top.addView(time);
         layer.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         return layer;
     }
@@ -1192,37 +911,27 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         return new CachedIcon(updated, mono, color);
     }
 
-    private void openNowPlaying() {
-        startActivity(new Intent(this, NowPlayingActivity.class));
-        overridePendingTransition(R.anim.m3_up_in, R.anim.m3_hold);
-    }
-
-    private void openNotices() {
-        startActivity(new Intent(this, NotificationsActivity.class));
-        overridePendingTransition(R.anim.m3_up_in, R.anim.m3_hold);
-    }
-
-    private void openRecents() {
-        resetWatchFacePull(false);
-        LockService.openRecents();
-    }
-
-    private void openControlCenter() {
-        startActivity(new Intent(this, ControlCenterActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        overridePendingTransition(R.anim.m3_down_in, R.anim.m3_hold);
-    }
-
-    private void launch(String pkg) {
-        if (openCompact(pkg)) return;
-        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i != null) {
-            startActivity(i);
+    private void openNotifications() {
+        if (!LockService.openNotifications()) {
+            startSafely(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }
     }
 
+    private void openQuickSettings() {
+        if (!LockService.openQuickSettings()) {
+            startSafely(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
+
+    private void launch(String pkg) {
+        if (CAMERA.equals(pkg)) { openCamera(); return; }
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i != null) startSafely(i);
+    }
+
     private void launch(ComponentName component) {
-        if (component == null || openCompact(component.getPackageName())) return;
+        if (component == null) return;
+        if (CAMERA.equals(component.getPackageName())) { openCamera(); return; }
         startSafely(Intent.makeMainActivity(component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
     }
