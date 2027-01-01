@@ -16,7 +16,7 @@
         <package android:name="com.google.android.apps.youtube.music" />
         <package android:name="com.google.android.apps.bard" />
     </queries>
-    <application android:label="Gemini Charm"
+    <application android:label="@string/app_name"
         android:theme="@style/Theme.Charm">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="portrait">

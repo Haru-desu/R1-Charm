@@ -1,0 +1,11 @@
+{
+  "name": "抹茶",
+  "light": false,
+  "bg": "#0B130D",
+  "tile": "#152118",
+  "tileHigh": "#203124",
+  "border": "#334D39",
+  "primary": "#8FD16A",
+  "text": "#F0F5F0",
+  "textSub": "#AEBFAD"
+}

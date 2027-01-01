@@ -20,6 +20,41 @@ public final class WheelPolicyTest {
         assert WheelPolicy.timerMinutes(1, -1) == 1;
         assert WheelPolicy.timerMinutes(180, 1) == 180;
         assert WheelPolicy.timerMinutes(5, 1) == 6;
-        System.out.println("23 wheel policy assertions passed");
+
+        // Outside-launcher wheel policy (volume-button mode vs legacy scroll mode)
+        // 1. Inside launcher, idle -> pass through to launcher UI even in volume mode
+        assert WheelPolicy.decideWheel(N, true, false, true, false, false, false)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        assert WheelPolicy.decideWheel(N, true, true, true, false, false, false)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        // 2. Inside launcher while media/voice plays -> adjust volume
+        assert WheelPolicy.decideWheel(M, true, false, true, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_MEDIA;
+        assert WheelPolicy.decideWheel(V, true, false, true, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_VOICE;
+        // 3. Outside launcher in volume mode with native VOLUME_UP/DOWN key -> pass through to foreground app & Android
+        assert WheelPolicy.decideWheel(N, true, true, false, false, false, false)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        assert WheelPolicy.decideWheel(M, true, true, false, false, false, false)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        // 4. Outside launcher in volume mode with DPAD/hall scan key -> adjust suggested/media/voice stream
+        assert WheelPolicy.decideWheel(N, true, false, false, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_SUGGESTED;
+        assert WheelPolicy.decideWheel(M, true, false, false, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_MEDIA;
+        assert WheelPolicy.decideWheel(V, true, false, false, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_VOICE;
+        // 5. Keyguard locked while idle in volume mode -> pass through (avoid pocket volume changes)
+        assert WheelPolicy.decideWheel(N, true, false, false, false, true, true)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        // 6. Legacy scroll mode outside launcher -> scroll/navigate when idle, volume when audio active
+        assert WheelPolicy.decideWheel(N, false, false, false, false, false, false)
+                == WheelPolicy.WheelAction.NAVIGATE_OR_SCROLL;
+        assert WheelPolicy.decideWheel(N, false, false, false, false, false, true)
+                == WheelPolicy.WheelAction.PASS_THROUGH;
+        assert WheelPolicy.decideWheel(M, false, false, false, false, false, false)
+                == WheelPolicy.WheelAction.VOLUME_MEDIA;
+
+        System.out.println("36 wheel policy assertions passed");
     }
 }

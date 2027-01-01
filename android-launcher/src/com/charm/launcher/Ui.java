@@ -37,31 +37,187 @@ import java.io.File;
 final class Ui {
     private Ui() {}
 
-    // Deep true-black canvas & Material 3 Expressive dark graphite surface ramp
-    static final int BG = 0xFF000000;
-    static final int TILE = 0xFF14161B;
-    static final int TILE_HIGH = 0xFF1F222A;
-    static final int TILE_HIGHEST = 0xFF2C303A;
+    // Dynamic theme palette (Dark default; updated via Ui.applyTheme(themeId) before inflating views)
+    static int BG = 0xFF000000;
+    static int TILE = 0xFF14161B;
+    static int TILE_HIGH = 0xFF1F222A;
+    static int TILE_HIGHEST = 0xFF2C303A;
+    static int BORDER = 0xFF333842;
 
-    // Material 3 Expressive tonal roles + deep on-container inks
-    static final int PRIMARY = 0xFFA8C7FA;
-    static final int ON_PRIMARY = 0xFF062E6F;
-    static final int PRIMARY_CONTAINER = 0xFF0B3B66;
-    static final int ON_PRIMARY_CONTAINER = 0xFFC2E7FF;
+    static int PRIMARY = 0xFFA8C7FA;
+    static int ON_PRIMARY = 0xFF062E6F;
+    static int PRIMARY_CONTAINER = 0xFF0B3B66;
+    static int ON_PRIMARY_CONTAINER = 0xFFC2E7FF;
 
-    static final int SECONDARY = 0xFFC4EED0;
-    static final int TERTIARY = 0xFFE9DDFF;
+    static int SECONDARY = 0xFFC4EED0;
+    static int TERTIARY = 0xFFE9DDFF;
 
-    static final int AMBER_TONAL = 0xFFFDE293;
-    static final int ON_AMBER = 0xFF3F2E00;
+    static int AMBER_TONAL = 0xFFFDE293;
+    static int ON_AMBER = 0xFF3F2E00;
 
     // Official Google Gemini blue
     static final int G_BLUE = 0xFF4285F4;
 
-    // Crisp porcelain & warm slate inks
-    static final int TEXT = 0xFFF1F3F4;
-    static final int TEXT_SUB = 0xFFBDC1C6;
-    static final int GREY = 0xFF8A8E96;
+    // Text inks
+    static int TEXT = 0xFFF1F3F4;
+    static int TEXT_SUB = 0xFFBDC1C6;
+    static int GREY = 0xFF8A8E96;
+    static boolean IS_LIGHT = false;
+
+    static void applyTheme(int theme) {
+        switch (theme) {
+            case CharmConfig.THEME_LIGHT:
+                IS_LIGHT = true;
+                BG = 0xFFF4F6FA;
+                TILE = 0xFFFFFFFF;
+                TILE_HIGH = 0xFFE6ECF5;
+                TILE_HIGHEST = 0xFFD6DFEE;
+                BORDER = 0xFFC5CFDF;
+                PRIMARY = 0xFF1A64D6;
+                ON_PRIMARY = 0xFFFFFFFF;
+                PRIMARY_CONTAINER = 0xFFD8E6FF;
+                ON_PRIMARY_CONTAINER = 0xFF0B2E6B;
+                SECONDARY = 0xFF2E7D4F;
+                TERTIARY = 0xFF6B4EA0;
+                AMBER_TONAL = 0xFFFFE082;
+                ON_AMBER = 0xFF3F2E00;
+                TEXT = 0xFF13161C;
+                TEXT_SUB = 0xFF4D5566;
+                GREY = 0xFF757E90;
+                break;
+            case CharmConfig.THEME_MIDNIGHT:
+                IS_LIGHT = false;
+                BG = 0xFF060B16;
+                TILE = 0xFF10192D;
+                TILE_HIGH = 0xFF1A2845;
+                TILE_HIGHEST = 0xFF26385E;
+                BORDER = 0xFF304672;
+                PRIMARY = 0xFF7CC4FF;
+                ON_PRIMARY = 0xFF042647;
+                PRIMARY_CONTAINER = 0xFF0D3866;
+                ON_PRIMARY_CONTAINER = 0xFFCBE8FF;
+                SECONDARY = 0xFF9EE8C2;
+                TERTIARY = 0xFFD8CCFF;
+                AMBER_TONAL = 0xFFFDE293;
+                ON_AMBER = 0xFF3F2E00;
+                TEXT = 0xFFEEF3FC;
+                TEXT_SUB = 0xFFB0C0DA;
+                GREY = 0xFF7A8BA8;
+                break;
+            case CharmConfig.THEME_WARM:
+                IS_LIGHT = false;
+                BG = 0xFF110E0C;
+                TILE = 0xFF1E1916;
+                TILE_HIGH = 0xFF2C2520;
+                TILE_HIGHEST = 0xFF3B322B;
+                BORDER = 0xFF4C4138;
+                PRIMARY = 0xFFFF9E57;
+                ON_PRIMARY = 0xFF3E1C00;
+                PRIMARY_CONTAINER = 0xFF562908;
+                ON_PRIMARY_CONTAINER = 0xFFFFDCC2;
+                SECONDARY = 0xFFC4EED0;
+                TERTIARY = 0xFFFFD6BA;
+                AMBER_TONAL = 0xFFFDE293;
+                ON_AMBER = 0xFF3F2E00;
+                TEXT = 0xFFF6F1EC;
+                TEXT_SUB = 0xFFC8BEB5;
+                GREY = 0xFF92887F;
+                break;
+            case CharmConfig.THEME_RABBIT:
+                IS_LIGHT = false;
+                BG = 0xFF000000;
+                TILE = 0xFF151517;
+                TILE_HIGH = 0xFF212125;
+                TILE_HIGHEST = 0xFF2E2E34;
+                BORDER = 0xFF393942;
+                PRIMARY = 0xFFFF571A;
+                ON_PRIMARY = 0xFFFFFFFF;
+                PRIMARY_CONTAINER = 0xFF421606;
+                ON_PRIMARY_CONTAINER = 0xFFFFD8C8;
+                SECONDARY = 0xFFC4EED0;
+                TERTIARY = 0xFFFFB28A;
+                AMBER_TONAL = 0xFFFDE293;
+                ON_AMBER = 0xFF3F2E00;
+                TEXT = 0xFFF5F5F7;
+                TEXT_SUB = 0xFFB8B8C0;
+                GREY = 0xFF84848E;
+                break;
+            case CharmConfig.THEME_DARK:
+            default:
+                IS_LIGHT = false;
+                BG = 0xFF000000;
+                TILE = 0xFF14161B;
+                TILE_HIGH = 0xFF1F222A;
+                TILE_HIGHEST = 0xFF2C303A;
+                BORDER = 0xFF333842;
+                PRIMARY = 0xFFA8C7FA;
+                ON_PRIMARY = 0xFF062E6F;
+                PRIMARY_CONTAINER = 0xFF0B3B66;
+                ON_PRIMARY_CONTAINER = 0xFFC2E7FF;
+                SECONDARY = 0xFFC4EED0;
+                TERTIARY = 0xFFE9DDFF;
+                AMBER_TONAL = 0xFFFDE293;
+                ON_AMBER = 0xFF3F2E00;
+                TEXT = 0xFFF1F3F4;
+                TEXT_SUB = 0xFFBDC1C6;
+                GREY = 0xFF8A8E96;
+                break;
+        }
+    }
+
+    static void applyCustomTheme(ThemeSpec s) {
+        if (s == null) { applyTheme(CharmConfig.THEME_DARK); return; }
+        IS_LIGHT = s.isLight;
+        BG = s.bg;
+        TILE = s.tile;
+        TILE_HIGH = s.tileHigh;
+        TILE_HIGHEST = s.tileHighest;
+        BORDER = s.border;
+        PRIMARY = s.primary;
+        ON_PRIMARY = s.onPrimary;
+        PRIMARY_CONTAINER = s.primaryContainer;
+        ON_PRIMARY_CONTAINER = s.onPrimaryContainer;
+        SECONDARY = s.secondary;
+        TERTIARY = s.tertiary;
+        AMBER_TONAL = s.amberTonal;
+        ON_AMBER = s.onAmber;
+        TEXT = s.text;
+        TEXT_SUB = s.textSub;
+        GREY = s.grey;
+    }
+
+    static void applyConfiguredTheme(Context c) {
+        String customId = CharmConfig.getCustomThemeId(c);
+        if (!customId.isEmpty()) {
+            ThemeSpec custom = CustomThemes.loadById(c, customId);
+            if (custom != null) {
+                applyCustomTheme(custom);
+                return;
+            }
+        }
+        applyTheme(CharmConfig.getTheme(c));
+    }
+
+    static ThemeSpec snapshotCurrentTheme(String name) {
+        return new ThemeSpec(
+                name, IS_LIGHT,
+                BG, TILE, TILE_HIGH, TILE_HIGHEST, BORDER,
+                PRIMARY, ON_PRIMARY, PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER,
+                SECONDARY, TERTIARY, AMBER_TONAL, ON_AMBER,
+                TEXT, TEXT_SUB, GREY);
+    }
+
+    /** Returns {bgColor, primaryColor} preview swatch for built-in theme IDs. */
+    static int[] builtInSwatch(int theme) {
+        switch (theme) {
+            case CharmConfig.THEME_LIGHT: return new int[]{0xFFF4F6FA, 0xFF1A64D6};
+            case CharmConfig.THEME_MIDNIGHT: return new int[]{0xFF060B16, 0xFF7CC4FF};
+            case CharmConfig.THEME_WARM: return new int[]{0xFF110E0C, 0xFFFF9E57};
+            case CharmConfig.THEME_RABBIT: return new int[]{0xFF000000, 0xFFFF571A};
+            case CharmConfig.THEME_DARK:
+            default: return new int[]{0xFF000000, 0xFFA8C7FA};
+        }
+    }
 
     // Preinstalled geometric humanist font on R1 (/product/fonts/Rubik-*.ttf)
     static final Typeface REGULAR = loadFont("/product/fonts/Rubik-Regular.ttf", "sans-serif", Typeface.NORMAL);
@@ -133,6 +289,30 @@ final class Ui {
         return g;
     }
 
+    static GradientDrawable outlinedCircle(int fill, int strokeColor, int strokePx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(fill);
+        g.setStroke(strokePx, strokeColor);
+        return g;
+    }
+
+    static GradientDrawable outlinedPill(int fill, int strokeColor, int strokePx, float radiusPx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radiusPx);
+        g.setStroke(strokePx, strokeColor);
+        return g;
+    }
+
+    static GradientDrawable dashedOutline(int strokeColor, int strokePx, float radiusPx, float dashW, float dashGap) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.TRANSPARENT);
+        g.setCornerRadius(radiusPx);
+        g.setStroke(strokePx, strokeColor, dashW, dashGap);
+        return g;
+    }
+
     /** Sub-pixel centered vector back button (52px circular Material 3 touch target). */
     static FrameLayout backCircle(Context c, View.OnClickListener click) {
         int sz = sc(c, 52);
@@ -141,7 +321,7 @@ final class Ui {
         ImageView iv = icon(c, R.drawable.ic_back, TEXT, sc(c, 24));
         f.addView(iv, new FrameLayout.LayoutParams(sc(c, 24), sc(c, 24), Gravity.CENTER));
         f.setOnClickListener(click);
-        f.setContentDescription("Back");
+        f.setContentDescription(c.getString(R.string.cd_back));
         f.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
         noFocus(f);
         springTouch(f);
@@ -266,9 +446,9 @@ final class Ui {
         WindowInsetsController ctrl = w.getInsetsController();
         if (ctrl != null) {
             ctrl.show(WindowInsets.Type.systemBars());
-            ctrl.setSystemBarsAppearance(0,
-                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            ctrl.setSystemBarsAppearance(IS_LIGHT ? mask : 0, mask);
         }
         for (View v : paddedViews) {
             if (v == null) continue;

@@ -1,0 +1,11 @@
+{
+  "name": "サクラ",
+  "light": true,
+  "bg": "#FFF5F7",
+  "tile": "#FFFFFF",
+  "tileHigh": "#FFE6EE",
+  "border": "#F2C6D4",
+  "primary": "#E04878",
+  "text": "#2B1820",
+  "textSub": "#735260"
+}

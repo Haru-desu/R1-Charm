@@ -39,15 +39,15 @@ final class HoneycombView extends View {
     static final class App {
         final String label, pkg;
         final ComponentName component;
-        final Bitmap mono, color;
-        App(String label, ComponentName component, Bitmap mono, Bitmap color) {
+        final Bitmap mono, color, square;
+        App(String label, ComponentName component, Bitmap mono, Bitmap color, Bitmap square) {
             this.label = label; this.component = component; this.pkg = component.getPackageName();
-            this.mono = mono; this.color = color;
+            this.mono = mono; this.color = color; this.square = square;
         }
     }
 
     static final int ICON_PX = 96;
-    static final int GLYPH_TINT = 0xFFE3E3E3;
+    static final int SQUARE_ICON_PX = 128;
 
     private final List<App> apps = new ArrayList<>();
     private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -55,6 +55,10 @@ final class HoneycombView extends View {
     private final Paint colorPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint labelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint badgeTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint starPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF badgeRect = new RectF();
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint topFade = new Paint();
@@ -70,6 +74,9 @@ final class HoneycombView extends View {
     private final float rowHeightPx;
 
     private Listener listener;
+    private java.util.Set<String> pinnedPkgs = java.util.Collections.emptySet();
+    private String longPressPkg = "";
+    private final String longPressBadgeText;
     private int focus = 0;
     private float scrollPos = 0f;
     private int lastFadeH = -1;
@@ -88,6 +95,16 @@ final class HoneycombView extends View {
         labelPaint.setColor(Ui.TEXT);
 
         dotPaint.setColor(Ui.PRIMARY);
+        longPressBadgeText = c.getString(R.string.badge_long_press);
+        badgeBgPaint.setColor(Ui.PRIMARY_CONTAINER);
+        badgeTextPaint.setTypeface(Ui.BOLD);
+        badgeTextPaint.setTextSize(Ui.sc(c, 12f));
+        badgeTextPaint.setColor(Ui.ON_PRIMARY_CONTAINER);
+        badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+        starPaint.setTypeface(Ui.BOLD);
+        starPaint.setTextSize(Ui.sc(c, 18f));
+        starPaint.setColor(Ui.IS_LIGHT ? 0xFFD98600 : Ui.AMBER_TONAL);
+        starPaint.setTextAlign(Paint.Align.CENTER);
 
         trackPaint.setStyle(Paint.Style.STROKE);
         trackPaint.setStrokeWidth(5f);
@@ -99,6 +116,12 @@ final class HoneycombView extends View {
     }
 
     void setListener(Listener l) { listener = l; }
+
+    void setBadges(java.util.Set<String> pinned, String longPressPackage) {
+        this.pinnedPkgs = pinned == null ? java.util.Collections.emptySet() : new java.util.HashSet<>(pinned);
+        this.longPressPkg = longPressPackage == null ? "" : longPressPackage;
+        invalidate();
+    }
 
     void setApps(List<App> list) {
         ComponentName focused = focusedComponent();
@@ -177,7 +200,7 @@ final class HoneycombView extends View {
         if (apps.isEmpty()) {
             labelPaint.setTextAlign(Paint.Align.CENTER);
             labelPaint.setColor(Ui.GREY);
-            c.drawText("Loading apps", centerX, centerY, labelPaint);
+            c.drawText(getContext().getString(R.string.loading_apps), centerX, centerY, labelPaint);
             return;
         }
         labelPaint.setTextAlign(Paint.Align.LEFT);
@@ -224,9 +247,23 @@ final class HoneycombView extends View {
                 c.drawBitmap(app.color, null, iconRect, colorPaint);
             }
 
+            boolean isPinned = pinnedPkgs.contains(app.pkg);
+            boolean isHoldTarget = !longPressPkg.isEmpty() && longPressPkg.equals(app.pkg);
+            float rightReserve = Ui.sc(getContext(), 28f);
+            float badgeW = 0f;
+            float badgeH = Ui.sc(getContext(), 24f) * scale;
+            if (isHoldTarget) {
+                badgeTextPaint.setTextSize(Ui.sc(getContext(), 12f) * scale);
+                badgeW = badgeTextPaint.measureText(longPressBadgeText) + Ui.sc(getContext(), 14f) * scale;
+                rightReserve += badgeW + Ui.sc(getContext(), 8f) * scale;
+            }
+            if (isPinned) {
+                rightReserve += Ui.sc(getContext(), 24f) * scale;
+            }
+
             // Full readable app title
             float textX = iconRect.right + Ui.sc(getContext(), 16f) * scale;
-            float maxTextW = Math.max(20f, cardRect.right - textX - Ui.sc(getContext(), 34f));
+            float maxTextW = Math.max(20f, cardRect.right - textX - rightReserve);
             labelPaint.setTextSize(Ui.sc(getContext(), 21f) * (0.92f + 0.08f * focusAmt));
             labelPaint.setColor(focusAmt > 0.5f && isGemini ? Ui.ON_PRIMARY_CONTAINER : Ui.TEXT);
             labelPaint.setAlpha(Math.round(alpha * 255));
@@ -234,9 +271,27 @@ final class HoneycombView extends View {
             float textY = y - (labelPaint.descent() + labelPaint.ascent()) / 2f;
             c.drawText(shown, 0, shown.length(), textX, textY, labelPaint);
 
-            // Subtle tonal dot on the right of the centered focused pill
-            if (focusAmt > 0.55f) {
-                dotPaint.setColor(isGemini ? Ui.PRIMARY : Ui.PRIMARY);
+            float cursorRight = cardRect.right - Ui.sc(getContext(), 18f) * scale;
+            if (isHoldTarget) {
+                badgeRect.set(cursorRight - badgeW, y - badgeH / 2f, cursorRight, y + badgeH / 2f);
+                badgeBgPaint.setColor(focusAmt > 0.5f && isGemini ? Ui.PRIMARY : Ui.PRIMARY_CONTAINER);
+                badgeBgPaint.setAlpha(Math.round(alpha * 255));
+                c.drawRoundRect(badgeRect, badgeH / 2f, badgeH / 2f, badgeBgPaint);
+                badgeTextPaint.setColor(focusAmt > 0.5f && isGemini ? Ui.ON_PRIMARY : Ui.ON_PRIMARY_CONTAINER);
+                badgeTextPaint.setAlpha(Math.round(alpha * 255));
+                float by = y - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f;
+                c.drawText(longPressBadgeText, badgeRect.centerX(), by, badgeTextPaint);
+                cursorRight = badgeRect.left - Ui.sc(getContext(), 8f) * scale;
+            }
+            if (isPinned) {
+                starPaint.setTextSize(Ui.sc(getContext(), 18f) * scale);
+                starPaint.setAlpha(Math.round(alpha * 255));
+                float starX = cursorRight - Ui.sc(getContext(), 9f) * scale;
+                float sy = y - (starPaint.descent() + starPaint.ascent()) / 2f;
+                c.drawText("★", starX, sy, starPaint);
+            } else if (!isHoldTarget && focusAmt > 0.55f) {
+                // Subtle tonal dot on the right of the centered focused pill
+                dotPaint.setColor(Ui.PRIMARY);
                 dotPaint.setAlpha(Math.round((focusAmt - 0.55f) / 0.45f * 255));
                 c.drawCircle(cardRect.right - Ui.sc(getContext(), 24f), y, Ui.sc(getContext(), 4.5f), dotPaint);
             }
@@ -349,12 +404,136 @@ final class HoneycombView extends View {
             d.draw(c);
         }
         c.restore();
-        darkenOuterWhite(b);
+        if (!Ui.IS_LIGHT) darkenOuterWhite(b);
         return b;
     }
 
+    /** Crisp rounded-square (squircle) app icon with subtle hairline border for uniform 3x3 silhouette. */
+    static Bitmap squareIcon(Drawable d, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        float rad = px * 0.24f;
+        RectF bounds = new RectF(0f, 0f, px, px);
+        Path clip = new Path();
+        clip.addRoundRect(bounds, rad, rad, Path.Direction.CW);
+        c.save();
+        c.clipPath(clip);
+        c.drawColor(Ui.TILE_HIGH);
+        if (d instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+            android.graphics.drawable.AdaptiveIconDrawable a = (android.graphics.drawable.AdaptiveIconDrawable) d;
+            int pad = Math.round(px * 0.22f);
+            for (Drawable layer : new Drawable[]{a.getBackground(), a.getForeground()}) {
+                if (layer == null) continue;
+                layer.setBounds(-pad, -pad, px + pad, px + pad);
+                layer.draw(c);
+            }
+        } else if (hasTransparentCorners(d)) {
+            int inset = Math.round(px * 0.12f);
+            d.setBounds(inset, inset, px - inset, px - inset);
+            d.draw(c);
+        } else {
+            d.setBounds(0, 0, px, px);
+            d.draw(c);
+        }
+        c.restore();
+
+        // Subtle 1px-equivalent hairline frame so dark icons on black and white icons on light stay crisp
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        float sw = Math.max(1.5f, px * 0.016f);
+        stroke.setStrokeWidth(sw);
+        stroke.setColor(Ui.IS_LIGHT ? 0x1E000000 : 0x26FFFFFF);
+        float inset = sw / 2f;
+        c.drawRoundRect(new RectF(inset, inset, px - inset, px - inset),
+                Math.max(1f, rad - inset), Math.max(1f, rad - inset), stroke);
+        return b;
+    }
+
+    /** Clips a user-chosen square Bitmap into the Home squircle icon with matching hairline frame. */
+    static Bitmap squareFromBitmap(Bitmap raw, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        float rad = px * 0.24f;
+        RectF bounds = new RectF(0f, 0f, px, px);
+        Path clip = new Path();
+        clip.addRoundRect(bounds, rad, rad, Path.Direction.CW);
+        c.save();
+        c.clipPath(clip);
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        c.drawBitmap(raw, null, bounds, bp);
+        c.restore();
+
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        float sw = Math.max(1.5f, px * 0.016f);
+        stroke.setStrokeWidth(sw);
+        stroke.setColor(Ui.IS_LIGHT ? 0x1E000000 : 0x26FFFFFF);
+        float inset = sw / 2f;
+        c.drawRoundRect(new RectF(inset, inset, px - inset, px - inset),
+                Math.max(1f, rad - inset), Math.max(1f, rad - inset), stroke);
+        return b;
+    }
+
+    /** Clips a user-chosen square Bitmap into a crisp circular icon for the Apps wheel. */
+    static Bitmap circleFromBitmap(Bitmap raw, int px) {
+        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        float r = px / 2f;
+        Path clip = new Path();
+        clip.addCircle(r, r, r - 1.5f, Path.Direction.CW);
+        c.save();
+        c.clipPath(clip);
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        c.drawBitmap(raw, null, new RectF(0f, 0f, px, px), bp);
+        c.restore();
+        return b;
+    }
+
+    /** Adds a crisp Gemini Live voice-wave pill badge at the bottom-right of the Gemini square icon. */
+    static Bitmap withLiveBadge(Bitmap base) {
+        if (base == null) return null;
+        int w = base.getWidth(), h = base.getHeight();
+        Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas c = new Canvas(out);
+
+        float pad = w * 0.065f;
+        float pillW = w * 0.48f;
+        float pillH = h * 0.34f;
+        float right = w - pad;
+        float bottom = h - pad;
+        RectF pill = new RectF(right - pillW, bottom - pillH, right, bottom);
+        float rad = pillH / 2f;
+
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // White halo border for crisp separation over the white/colored Gemini star
+        float halo = Math.max(2.5f, w * 0.03f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFFFFFFFF);
+        c.drawRoundRect(new RectF(pill.left - halo, pill.top - halo, pill.right + halo, pill.bottom + halo),
+                rad + halo, rad + halo, p);
+
+        // Google Gemini Live blue fill
+        p.setColor(0xFF1A73E8);
+        c.drawRoundRect(pill, rad, rad, p);
+
+        // 3 crisp white vertical voice-wave bars (short - tall - short)
+        p.setColor(0xFFFFFFFF);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(Math.max(3f, w * 0.044f));
+        float cx = pill.centerX();
+        float cy = pill.centerY();
+        float dx = pillW * 0.21f;
+        float shortHalf = pillH * 0.14f;
+        float tallHalf = pillH * 0.27f;
+        c.drawLine(cx - dx, cy - shortHalf, cx - dx, cy + shortHalf, p);
+        c.drawLine(cx, cy - tallHalf, cx, cy + tallHalf, p);
+        c.drawLine(cx + dx, cy - shortHalf, cx + dx, cy + shortHalf, p);
+        return out;
+    }
+
     static Bitmap monoIcon(Drawable icon, Drawable glyph, int px) {
-        return monoIcon(icon, glyph, px, Ui.TILE, GLYPH_TINT);
+        return monoIcon(icon, glyph, px, Ui.TILE, Ui.TEXT);
     }
 
     static Bitmap monoIcon(Drawable icon, Drawable glyph, int px, int tile, int tint) {

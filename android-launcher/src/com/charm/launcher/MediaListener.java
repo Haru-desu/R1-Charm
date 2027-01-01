@@ -101,7 +101,10 @@ public class MediaListener extends NotificationListenerService {
 
     private static int score(CharSequence title) {
         String t = title == null ? "" : title.toString().toLowerCase(Locale.ROOT);
-        return t.contains("snooze") ? 2 : t.contains("stop") || t.contains("dismiss") ? 1 : 0;
+        if (t.contains("snooze") || t.contains("スヌーズ")) return 2;
+        if (t.contains("stop") || t.contains("dismiss")
+                || t.contains("停止") || t.contains("解除") || t.contains("閉じる")) return 1;
+        return 0;
     }
 
     private static boolean alarmSounding(MediaListener s) {

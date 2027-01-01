@@ -45,16 +45,17 @@ final class Glance {
             while (cur != null && cur.moveToNext()) {
                 long begin = cur.getLong(1), end = cur.getLong(2);
                 if (end <= now) continue;
-                String title = cur.getString(0) == null ? "Event" : cur.getString(0);
+                String title = cur.getString(0) == null ? c.getString(R.string.glance_event_default) : cur.getString(0);
                 if (begin <= now) { if (begin > nowBegin) { nowBegin = begin; nowTitle = title; } }
                 else if (begin < nextBegin) { nextBegin = begin; nextTitle = title; }
             }
             // A long-running event (an all-afternoon block) shouldn't hide the next meeting.
-            if (nowTitle != null && (nextTitle == null || now - nowBegin <= ONGOING_GRACE_MS)) return "Now · " + nowTitle;
+            if (nowTitle != null && (nextTitle == null || now - nowBegin <= ONGOING_GRACE_MS))
+                return c.getString(R.string.glance_now, nowTitle);
             if (nextTitle == null) return null;
             long mins = (nextBegin - now) / 60_000L;
-            if (mins < 60) return "In " + Math.max(1, mins) + " min · " + nextTitle;
-            return dayPrefix(now, nextBegin) + DateFormat.getTimeFormat(c).format(new Date(nextBegin)) + " · " + nextTitle;
+            if (mins < 60) return c.getString(R.string.glance_in_min, Math.max(1, mins), nextTitle);
+            return dayPrefix(c, now, nextBegin) + DateFormat.getTimeFormat(c).format(new Date(nextBegin)) + " · " + nextTitle;
         } catch (Exception e) {
             return null;
         }
@@ -67,7 +68,7 @@ final class Glance {
             if (a == null) return null;
             long in = a.getTriggerTime() - System.currentTimeMillis();
             if (in < 0 || in >= 24 * 3600_000L) return null;
-            return "Alarm " + DateFormat.getTimeFormat(c).format(new Date(a.getTriggerTime()));
+            return c.getString(R.string.glance_alarm, DateFormat.getTimeFormat(c).format(new Date(a.getTriggerTime())));
         } catch (Exception e) {
             return null;
         }
@@ -90,13 +91,14 @@ final class Glance {
     }
 
     /** "" for today, "Tomorrow " for tomorrow, else the short weekday. */
-    private static String dayPrefix(long now, long when) {
+    private static String dayPrefix(Context c, long now, long when) {
         Calendar a = Calendar.getInstance(), b = Calendar.getInstance();
         a.setTimeInMillis(now);
         b.setTimeInMillis(when);
         if (a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)) return "";
         a.add(Calendar.DAY_OF_YEAR, 1);
-        if (a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)) return "Tomorrow ";
+        if (a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR))
+            return c.getString(R.string.glance_tomorrow_prefix);
         return DateFormat.format("EEE", when) + " ";
     }
 
@@ -120,7 +122,7 @@ final class Glance {
                     int level = (int) BluetoothDevice.class.getMethod("getBatteryLevel").invoke(d);
                     String name = d.getAlias();
                     if (name == null) name = d.getName();
-                    if (name == null) name = "Headphones";
+                    if (name == null) name = c.getString(R.string.glance_headphones_default);
                     if (level >= 0) return new Object[]{name, level};
                     if (found == null) found = new Object[]{name, -1};
                 } catch (Exception ignored) {}

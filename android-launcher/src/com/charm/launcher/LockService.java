@@ -75,12 +75,19 @@ public class LockService extends AccessibilityService {
     private static final long RECENTS_SETTLE_MS = 320L;
     private static final long RECENTS_RETRY_MS = 450L;
     private static final long RECENTS_SWIPE_MS = 160L;
-    private static final String GEMINI = "com.google.android.apps.bard";
+    private static final String GEMINI = CharmConfig.GEMINI;
+    /** Official Meta Muse app (Aura), default side-button long-press target when installed. */
+    static final String OFFICIAL_MUSE = CharmConfig.OFFICIAL_MUSE;
+    static final String LONG_PRESS_GEMINI_LIVE = CharmConfig.ACT_GEMINI_LIVE;
     /** The Google app hosts Gemini's screens. */
     private static final String GEMINI_HOST = "com.google.android.googlequicksearchbox";
     private static final String GEMINI_LIVE_BTN_ID = GEMINI_HOST + ":id/assistant_robin_input_voice_chat_button_compose";
-    /** LineageOS Aperture camera: single PTT snaps shutter, wheel zooms viewfinder, double-tap exits Home. */
-    private static final String CAMERA = "org.lineageos.aperture";
+    private static final String GEMINI_EXTRACT_DONE_ID = GEMINI_HOST + ":id/assistant_robin_extract_mode_input_check_button";
+    /** Known camera packages: Open Camera, LineageOS Aperture, and CipherOS CameraX. */
+    private static final String CAMERA = CharmConfig.CAMERA_APERTURE;
+    private static final Set<String> CAMERA_PKGS = new HashSet<>(Arrays.asList(
+            CharmConfig.CAMERA_OPEN, CharmConfig.CAMERA_APERTURE, CharmConfig.CAMERA_CIPHER));
+    private static final long STAY_AWAKE_MS = 15 * 60_000L;
     /** LineageOS Glimpse gallery: wheel pages horizontally in full-screen photo viewer, scrolls vertically in grid. */
     private static final String GLIMPSE = "org.lineageos.glimpse";
     /** A cold start on a slow connection has taken about 6 s. */
@@ -145,13 +152,25 @@ public class LockService extends AccessibilityService {
 
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) { stopLiveWait(); stopAccelRotate(); cancelCenterRecents(); }
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
+                stopLiveWait();
+                stopAccelRotate();
+                cancelCenterRecents();
+                clearStayAwakeInternal();
+                if (holdLaunch != null) { handler.removeCallbacks(holdLaunch); holdLaunch = null; }
+                sideButtonPolicy.reset();
+            }
             else if (Intent.ACTION_SCREEN_ON.equals(i.getAction())) syncAutoRotate(foregroundPkg);
         }
     };
+    private View stayAwakeKeeper;
+    private final Runnable stayAwakeTimeout = () -> {
+        clearStayAwakeInternal();
+        changed();
+    };
     private boolean screenReceiverRegistered = false;
     private int tapCount = 0;
-    private boolean f12Held = false;
+    private final SideButtonPolicy sideButtonPolicy = new SideButtonPolicy();
     private boolean f12StartedInCamera = false;
     private long cameraEnteredMs = 0L;
     private long recentsEnteredMs = 0L;
@@ -212,6 +231,14 @@ public class LockService extends AccessibilityService {
     static boolean openQuickSettings() {
         LockService s = instance;
         return s != null && s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+    }
+
+    /** Captures a screenshot via Android's AccessibilityService global action. */
+    static boolean takeScreenshot() {
+        LockService s = instance;
+        if (s == null) return false;
+        s.hideMessage();
+        return s.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
     }
 
     static boolean isRunning() { return instance != null; }
@@ -282,6 +309,7 @@ public class LockService extends AccessibilityService {
             foregroundPkg = pkg;
             syncAutoRotate(pkg);
         }
+        if (!isGemini(foregroundPkg)) snapshotNonGeminiRecordings();
         changed();
     }
 
@@ -311,9 +339,59 @@ public class LockService extends AccessibilityService {
         }
         stopLiveWait();
         cancelCenterRecents();
+        clearStayAwakeInternal();
+        if (holdLaunch != null) { handler.removeCallbacks(holdLaunch); holdLaunch = null; }
+        sideButtonPolicy.reset();
         hideMessage();
         changed();
         return super.onUnbind(intent);
+    }
+
+    static boolean isStayAwakeActive() {
+        LockService s = instance;
+        return s != null && s.stayAwakeKeeper != null;
+    }
+
+    static boolean toggleStayAwake() {
+        LockService s = instance;
+        if (s == null) return false;
+        boolean next = s.stayAwakeKeeper == null;
+        s.setStayAwakeInternal(next);
+        changed();
+        return next;
+    }
+
+    private void setStayAwakeInternal(boolean on) {
+        handler.removeCallbacks(stayAwakeTimeout);
+        if (!on) {
+            clearStayAwakeInternal();
+            return;
+        }
+        if (wm == null) return;
+        if (stayAwakeKeeper == null) {
+            View v = new View(this);
+            try {
+                wm.addView(v, overlay(1, 1));
+                stayAwakeKeeper = v;
+            } catch (Exception ignored) {
+                return;
+            }
+        }
+        handler.postDelayed(stayAwakeTimeout, STAY_AWAKE_MS);
+    }
+
+    private void clearStayAwakeInternal() {
+        handler.removeCallbacks(stayAwakeTimeout);
+        if (stayAwakeKeeper == null) return;
+        try { if (wm != null) wm.removeView(stayAwakeKeeper); } catch (Exception ignored) {}
+        stayAwakeKeeper = null;
+    }
+
+    private boolean isCameraPkg(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        if (CAMERA_PKGS.contains(pkg)) return true;
+        String defCam = CameraLaunch.resolveDefaultCameraPackage(this);
+        return pkg.equals(defCam);
     }
 
     @Override
@@ -330,16 +408,17 @@ public class LockService extends AccessibilityService {
             CharSequence cls = event.getClassName();
             if (cls == null || !cls.toString().startsWith(getPackageName() + ".")) return;
         }
-        boolean wasCamera = CAMERA.equals(foregroundPkg);
+        boolean wasCamera = isCameraPkg(foregroundPkg);
         boolean wasRecents = RECENTS.equals(foregroundPkg);
         foregroundPkg = p;
-        if (CAMERA.equals(p) && !wasCamera) cameraEnteredMs = SystemClock.uptimeMillis();
+        if (isCameraPkg(p) && !wasCamera) cameraEnteredMs = SystemClock.uptimeMillis();
         if (RECENTS.equals(p) && !wasRecents) {
             recentsEnteredMs = SystemClock.uptimeMillis();
             scheduleCenterRecents();
         } else if (!RECENTS.equals(p) && wasRecents) {
             cancelCenterRecents();
         }
+        if (!isGemini(p)) snapshotNonGeminiRecordings();
         syncAutoRotate(p);
     }
 
@@ -455,6 +534,20 @@ public class LockService extends AccessibilityService {
         return systemUiOnTop;
     }
 
+    /** Side button key codes: remapped F12 or CipherOS/r1-muse PAIRING (scan 116). */
+    static boolean isSideButton(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_F12 || keyCode == KeyEvent.KEYCODE_PAIRING;
+    }
+
+    /** Returns the configured long-press action/package (delegates to CharmConfig). */
+    static String getLongPressTarget(Context context) {
+        return CharmConfig.getLongPressAction(context);
+    }
+
+    static void setLongPressTarget(Context context, String pkg) {
+        CharmConfig.setLongPressAction(context, pkg);
+    }
+
     @Override
     protected boolean onKeyEvent(KeyEvent e) {
         int code = e.getKeyCode();
@@ -466,15 +559,34 @@ public class LockService extends AccessibilityService {
             int slot = up ? 0 : 1;
             if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0)
                 return wheelConsumed[slot];
-            wheelConsumed[slot] = routeWheel(up);
+            SideButtonPolicy.WheelAction chord =
+                    sideButtonPolicy.onWheelDetent(dir, CharmConfig.isHoldOnRelease(this));
+            if (chord != SideButtonPolicy.WheelAction.PASS_TO_NORMAL_WHEEL) {
+                if (holdLaunch != null) { handler.removeCallbacks(holdLaunch); holdLaunch = null; }
+                if (tapCommit != null) { handler.removeCallbacks(tapCommit); tapCommit = null; }
+                tapCount = 0;
+                pendingDetents = 0;
+                if (chord == SideButtonPolicy.WheelAction.FIRE_HOLD_WHEEL_UP) {
+                    executeConfiguredAction(CharmConfig.getHoldWheelUpAction(this),
+                            MainActivity.PICKER_SLOT_HOLD_WHEEL_UP);
+                } else if (chord == SideButtonPolicy.WheelAction.FIRE_HOLD_WHEEL_DOWN) {
+                    executeConfiguredAction(CharmConfig.getHoldWheelDownAction(this),
+                            MainActivity.PICKER_SLOT_HOLD_WHEEL_DOWN);
+                }
+                wheelConsumed[slot] = true;
+                return true;
+            }
+            boolean nativeVolumeKey = (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN);
+            wheelConsumed[slot] = routeWheel(up, nativeVolumeKey);
             return wheelConsumed[slot];
         }
-        if (code != KeyEvent.KEYCODE_F12) return super.onKeyEvent(e);
+        if (!isSideButton(code)) return super.onKeyEvent(e);
         if (e.getRepeatCount() > 0) return true;
 
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (tapCommit != null) { handler.removeCallbacks(tapCommit); tapCommit = null; }
-            f12Held = false;
+            if (holdLaunch != null) { handler.removeCallbacks(holdLaunch); holdLaunch = null; }
+            sideButtonPolicy.onButtonDown();
             if (tapCount == 0) {
                 f12StartedInCamera = cameraInFront() && (SystemClock.uptimeMillis() - cameraEnteredMs >= 700L);
             }
@@ -483,19 +595,39 @@ public class LockService extends AccessibilityService {
             cancelCenterRecents();
             stopLiveWait();
             hideMessage();
-            holdLaunch = () -> { f12Held = true; tapCount = 0; Haptics.play(this, "ptt_start"); openGeminiLive(); };
-            handler.postDelayed(holdLaunch, HOLD_MS);
+            final boolean holdOnRelease = CharmConfig.isHoldOnRelease(this);
+            holdLaunch = () -> {
+                holdLaunch = null;
+                SideButtonPolicy.TimeoutAction ta = sideButtonPolicy.onHoldTimeout(holdOnRelease);
+                if (ta == SideButtonPolicy.TimeoutAction.ARM_HAPTIC) {
+                    tapCount = 0;
+                    Haptics.play(this, "hold_ready");
+                } else if (ta == SideButtonPolicy.TimeoutAction.FIRE_LONG_PRESS) {
+                    tapCount = 0;
+                    Haptics.play(this, "ptt_start");
+                    executeConfiguredAction(CharmConfig.getLongPressAction(this), MainActivity.PICKER_SLOT_LONG);
+                }
+            };
+            handler.postDelayed(holdLaunch, CharmConfig.getHoldMs(this));
             return true;
         }
         if (e.getAction() == KeyEvent.ACTION_UP) {
             if (holdLaunch != null) { handler.removeCallbacks(holdLaunch); holdLaunch = null; }
-            if (f12Held) { f12Held = false; return true; }
+            SideButtonPolicy.UpAction ua = sideButtonPolicy.onButtonUp(CharmConfig.isHoldOnRelease(this));
+            if (ua == SideButtonPolicy.UpAction.FIRE_LONG_PRESS) {
+                tapCount = 0;
+                Haptics.play(this, "ptt_start");
+                executeConfiguredAction(CharmConfig.getLongPressAction(this), MainActivity.PICKER_SLOT_LONG);
+                return true;
+            }
+            if (ua != SideButtonPolicy.UpAction.COUNT_SHORT_TAP) {
+                return true;
+            }
             tapCount++;
             if (tapCount >= 3) {
                 tapCount = 0;
                 if (silenceAlarm()) return true;
-                Haptics.play(this, "tick");
-                performGlobalAction(GLOBAL_ACTION_BACK);
+                executeConfiguredAction(CharmConfig.getTriplePressAction(this), MainActivity.PICKER_SLOT_TRIPLE);
             } else {
                 final int taps = tapCount;
                 final boolean allowShutter = f12StartedInCamera;
@@ -506,9 +638,9 @@ public class LockService extends AccessibilityService {
                     if (taps == 1) singlePress(allowShutter);
                     else if (cameraInFront()) { Haptics.play(this, "tick"); performGlobalAction(GLOBAL_ACTION_HOME); }
                     else if (shadeOpen()) { Haptics.play(this, "tick"); performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE); }
-                    else { Haptics.play(this, "confirm"); performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS); }
+                    else executeConfiguredAction(CharmConfig.getDoublePressAction(this), MainActivity.PICKER_SLOT_DOUBLE);
                 };
-                handler.postDelayed(tapCommit, MULTI_TAP_MS);
+                handler.postDelayed(tapCommit, CharmConfig.getMultiTapMs(this));
             }
             return true;
         }
@@ -613,38 +745,72 @@ public class LockService extends AccessibilityService {
 
     private boolean cameraInFront() {
         if (launcherInFront() || shadeOpen()) return false;
-        return CAMERA.equals(foregroundPkg) || CAMERA.equals(activeWindowPackage());
+        return isCameraPkg(foregroundPkg) || isCameraPkg(activeWindowPackage());
     }
 
-    /** Triggers Aperture's visible shutter button (photo shot or video start/stop). */
+    /** Triggers Aperture's or CipherOS CameraX's visible shutter button (photo shot or video start/stop). */
     private boolean triggerCameraShutter() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return false;
             List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(CAMERA + ":id/shutterButton");
-            if (nodes != null) {
-                for (AccessibilityNodeInfo btn : nodes) {
-                    if (btn == null || !btn.isVisibleToUser() || !btn.isEnabled()) continue;
-                    if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        Haptics.play(this, "confirm");
-                        return true;
-                    }
-                    Rect r = new Rect();
-                    btn.getBoundsInScreen(r);
-                    if (!r.isEmpty()) {
-                        Path tap = new Path();
-                        tap.moveTo(r.exactCenterX(), r.exactCenterY());
-                        dispatchGesture(new GestureDescription.Builder()
-                                .addStroke(new GestureDescription.StrokeDescription(tap, 0L, 35L)).build(), null, null);
-                        Haptics.play(this, "confirm");
-                        return true;
-                    }
-                }
-            }
+            if (clickVisibleShutter(nodes)) return true;
+            AccessibilityNodeInfo fallback = findShutterNode(root, 0);
+            if (fallback != null && clickShutterNode(fallback)) return true;
         } catch (Exception e) {
             Log.w(TAG, "camera shutter failed", e);
         }
         return false;
+    }
+
+    private boolean clickVisibleShutter(List<AccessibilityNodeInfo> nodes) {
+        if (nodes == null) return false;
+        for (AccessibilityNodeInfo btn : nodes) {
+            if (btn != null && btn.isVisibleToUser() && btn.isEnabled() && clickShutterNode(btn)) return true;
+        }
+        return false;
+    }
+
+    private boolean clickShutterNode(AccessibilityNodeInfo btn) {
+        if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Haptics.play(this, "confirm");
+            return true;
+        }
+        Rect r = new Rect();
+        btn.getBoundsInScreen(r);
+        if (!r.isEmpty()) {
+            Path tap = new Path();
+            tap.moveTo(r.exactCenterX(), r.exactCenterY());
+            dispatchGesture(new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(tap, 0L, 35L)).build(), null, null);
+            Haptics.play(this, "confirm");
+            return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findShutterNode(AccessibilityNodeInfo n, int depth) {
+        if (n == null || depth > 18) return null;
+        if (n.isVisibleToUser() && n.isEnabled() && n.isClickable()) {
+            String id = n.getViewIdResourceName();
+            if (id != null) {
+                String low = id.toLowerCase(java.util.Locale.ROOT);
+                if (low.contains("shutter") || low.contains("capture_button")
+                        || low.contains("take_picture") || low.contains("take_photo")) return n;
+            }
+            CharSequence cd = n.getContentDescription();
+            if (cd != null) {
+                String s = cd.toString();
+                String low = s.toLowerCase(java.util.Locale.ROOT);
+                if (low.contains("shutter") || low.contains("take photo") || low.contains("capture")
+                        || s.contains("シャッター") || s.contains("撮影") || s.contains("写真を撮る")) return n;
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = findShutterNode(n.getChild(i), depth + 1);
+            if (hit != null) return hit;
+        }
+        return null;
     }
 
     private void singlePress(boolean allowShutter) {
@@ -669,27 +835,49 @@ public class LockService extends AccessibilityService {
 
     private final boolean[] wheelConsumed = new boolean[2];
 
-    private boolean routeWheel(boolean up) {
+    private boolean routeWheel(boolean up, boolean nativeVolumeKey) {
         cancelCenterRecents();
         WheelPolicy.Route audio = audioRoute();
-        if (audio != WheelPolicy.Route.NAVIGATE) {
-            pendingDetents = 0;
-            AudioManager am = getSystemService(AudioManager.class);
-            if (am != null) {
-                int stream = audio == WheelPolicy.Route.VOICE ? AudioManager.STREAM_VOICE_CALL
-                        : AudioManager.STREAM_MUSIC;
-                am.adjustStreamVolume(stream, up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER,
-                        AudioManager.FLAG_SHOW_UI);
-                Haptics.play(this, "detent");
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        boolean keyguardLocked = km != null && km.isKeyguardLocked();
+        WheelPolicy.WheelAction action = WheelPolicy.decideWheel(
+                audio,
+                CharmConfig.isWheelVolumeOutside(this),
+                nativeVolumeKey,
+                launcherInFront(),
+                WHEEL_APPS.contains(foregroundPkg),
+                keyguardLocked,
+                scrollBlocked());
+        switch (action) {
+            case PASS_THROUGH:
+                return false;
+            case VOLUME_VOICE:
+            case VOLUME_MEDIA:
+            case VOLUME_SUGGESTED: {
+                pendingDetents = 0;
+                AudioManager am = getSystemService(AudioManager.class);
+                if (am != null) {
+                    int dir = up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+                    if (action == WheelPolicy.WheelAction.VOLUME_SUGGESTED) {
+                        am.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE,
+                                AudioManager.FLAG_SHOW_UI);
+                    } else {
+                        int stream = action == WheelPolicy.WheelAction.VOLUME_VOICE
+                                ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC;
+                        am.adjustStreamVolume(stream, dir, AudioManager.FLAG_SHOW_UI);
+                    }
+                    Haptics.play(this, "detent");
+                }
+                return true;
             }
-            return true;
+            case NAVIGATE_OR_SCROLL:
+            default:
+                if (RECENTS.equals(foregroundPkg)) stepRecents(!up);
+                else if (isCameraPkg(foregroundPkg) && zoomCamera(up)) { /* handled */ }
+                else if (GLIMPSE.equals(foregroundPkg) && stepGlimpsePhoto(!up)) { /* handled */ }
+                else injectScroll(!up);
+                return true;
         }
-        if (launcherInFront() || WHEEL_APPS.contains(foregroundPkg) || scrollBlocked()) return false;
-        if (RECENTS.equals(foregroundPkg)) stepRecents(!up);
-        else if (CAMERA.equals(foregroundPkg) && zoomCamera(up)) { /* handled */ }
-        else if (GLIMPSE.equals(foregroundPkg) && stepGlimpsePhoto(!up)) { /* handled */ }
-        else injectScroll(!up);
-        return true;
     }
 
     // Query the output at each detent. A stale, paused or buffering session is not proof of audio.
@@ -721,6 +909,21 @@ public class LockService extends AccessibilityService {
         return WheelPolicy.route(music, voice, communication, geminiLiveActive());
     }
 
+    /** Recording session IDs owned by non-Gemini background apps (e.g. MuseRooms), ignored for Live detection. */
+    private volatile Set<Integer> nonGeminiRecordingSessions = new HashSet<>();
+
+    private void snapshotNonGeminiRecordings() {
+        AudioManager am = getSystemService(AudioManager.class);
+        if (am == null) return;
+        Set<Integer> ids = new HashSet<>();
+        try {
+            for (android.media.AudioRecordingConfiguration cfg : am.getActiveRecordingConfigurations()) {
+                ids.add(cfg.getClientAudioSessionId());
+            }
+        } catch (Exception ignored) {}
+        nonGeminiRecordingSessions = ids;
+    }
+
     /** True while Gemini is in front and actively recording (Live voice session or voice dictation). */
     private boolean geminiLiveActive() {
         if (!GEMINI_HOST.equals(foregroundPkg) && !GEMINI.equals(foregroundPkg)) return false;
@@ -728,7 +931,11 @@ public class LockService extends AccessibilityService {
         if (am == null) return false;
         try {
             if (am.getMode() == AudioManager.MODE_IN_COMMUNICATION) return true;
-            return !am.getActiveRecordingConfigurations().isEmpty();
+            Set<Integer> ignored = nonGeminiRecordingSessions;
+            for (android.media.AudioRecordingConfiguration cfg : am.getActiveRecordingConfigurations()) {
+                if (!cfg.isClientSilenced() && !ignored.contains(cfg.getClientAudioSessionId())) return true;
+            }
+            return false;
         } catch (Exception e) {
             return false;
         }
@@ -742,15 +949,19 @@ public class LockService extends AccessibilityService {
         AccessibilityNodeInfo root;
         try { root = getRootInActiveWindow(); } catch (Exception e) { return false; }
         if (root == null) return false;
-        List<AccessibilityNodeInfo> vfs = root.findAccessibilityNodeInfosByViewId(CAMERA + ":id/viewFinder");
-        if (vfs == null || vfs.isEmpty()) return false;
         Rect vf = new Rect();
         boolean visible = false;
-        for (AccessibilityNodeInfo n : vfs) {
-            if (n != null && n.isVisibleToUser()) {
-                n.getBoundsInScreen(vf);
-                if (vf.width() > 120 && vf.height() > 120) { visible = true; break; }
+        List<AccessibilityNodeInfo> vfs = root.findAccessibilityNodeInfosByViewId(CAMERA + ":id/viewFinder");
+        if (vfs != null) {
+            for (AccessibilityNodeInfo n : vfs) {
+                if (n != null && n.isVisibleToUser()) {
+                    n.getBoundsInScreen(vf);
+                    if (vf.width() > 120 && vf.height() > 120) { visible = true; break; }
+                }
             }
+        }
+        if (!visible && !CAMERA.equals(foregroundPkg)) {
+            visible = findCameraPreviewBounds(root, 0, vf);
         }
         if (!visible) return false;
         if (cameraZooming) return true;
@@ -783,6 +994,25 @@ public class LockService extends AccessibilityService {
         cameraZooming = dispatchGesture(g, cb, null);
         if (cameraZooming) Haptics.play(this, "detent");
         return true;
+    }
+
+    private boolean findCameraPreviewBounds(AccessibilityNodeInfo n, int depth, Rect out) {
+        if (n == null || depth > 16) return false;
+        if (n.isVisibleToUser()) {
+            String id = n.getViewIdResourceName();
+            String cls = n.getClassName() == null ? "" : n.getClassName().toString();
+            boolean looksPreview = (id != null && (id.toLowerCase(java.util.Locale.ROOT).contains("viewfinder")
+                    || id.toLowerCase(java.util.Locale.ROOT).contains("preview")))
+                    || cls.contains("PreviewView") || cls.contains("SurfaceView") || cls.contains("TextureView");
+            if (looksPreview) {
+                n.getBoundsInScreen(out);
+                if (out.width() > 160 && out.height() > 160) return true;
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            if (findCameraPreviewBounds(n.getChild(i), depth + 1, out)) return true;
+        }
+        return false;
     }
 
     /**
@@ -860,6 +1090,7 @@ public class LockService extends AccessibilityService {
         pendingDetents = 0;
         // Detents queued behind a running stroke must not land on whatever came to the front meanwhile.
         if (n != 0 && (!foregroundPkg.equals(scrollPkg) || launcherInFront() || scrollBlocked()
+                || CharmConfig.isWheelVolumeOutside(this)
                 || audioRoute() != WheelPolicy.Route.NAVIGATE)) n = 0;
         if (n == 0) { scrollInFlight = false; return; }
         int steps = Math.abs(n);
@@ -899,6 +1130,108 @@ public class LockService extends AccessibilityService {
         if (!scrollInFlight) pendingDetents = 0;
     }
 
+    /** Executes a configured side-button action (long, double, or triple press). */
+    private void executeConfiguredAction(String action, String pickerSlot) {
+        if (CharmConfig.ACT_NONE.equals(action)) return;
+        if (action == null || action.isEmpty()) {
+            openGeminiLive();
+            return;
+        }
+        switch (action) {
+            case CharmConfig.ACT_QUICK_SETTINGS:
+                Haptics.play(this, "confirm");
+                performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+                return;
+            case CharmConfig.ACT_NOTIFICATIONS:
+                Haptics.play(this, "tick");
+                performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+                return;
+            case CharmConfig.ACT_RECENTS:
+                Haptics.play(this, "detent");
+                performGlobalAction(GLOBAL_ACTION_RECENTS);
+                return;
+            case CharmConfig.ACT_BACK:
+                Haptics.play(this, "tick");
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                return;
+            case CharmConfig.ACT_CAMERA:
+                launchCameraFromService();
+                return;
+            case CharmConfig.ACT_MUSIC:
+                launchMusicFromService();
+                return;
+            case CharmConfig.ACT_STAY_AWAKE: {
+                boolean on = toggleStayAwake();
+                Haptics.play(this, "confirm");
+                showMessage(getString(on ? R.string.msg_stay_awake_on : R.string.msg_stay_awake_off));
+                return;
+            }
+            case CharmConfig.ACT_VOLUME: {
+                Haptics.play(this, "tick");
+                AudioManager am = getSystemService(AudioManager.class);
+                if (am != null) {
+                    am.adjustSuggestedStreamVolume(
+                            AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE,
+                            AudioManager.FLAG_SHOW_UI);
+                }
+                return;
+            }
+            case CharmConfig.ACT_SCREENSHOT: {
+                Haptics.play(this, "confirm");
+                hideMessage();
+                handler.post(() -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT));
+                return;
+            }
+            case CharmConfig.ACT_SLEEP: {
+                Haptics.play(this, "tick");
+                performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+                return;
+            }
+            default:
+                break;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(action);
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            try {
+                CharmConfig.recordLaunch(this, action);
+                startActivity(launch);
+                return;
+            } catch (Exception e) {
+                Log.w(TAG, "button target failed: " + action, e);
+            }
+        }
+        Haptics.play(this, "confirm");
+        showMessage(getString(R.string.msg_long_press_app_missing));
+        Intent guide = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_PICKER, pickerSlot);
+        try { startActivity(guide); } catch (Exception ignored) {}
+    }
+
+    private void launchCameraFromService() {
+        if (!CameraLaunch.openFromContext(this, false)) {
+            showMessage(getString(R.string.toast_camera_unavailable));
+        }
+    }
+
+    private void launchMusicFromService() {
+        Intent m = getPackageManager().getLaunchIntentForPackage(CharmConfig.YT_MUSIC);
+        String pkg = CharmConfig.YT_MUSIC;
+        if (m == null) {
+            m = getPackageManager().getLaunchIntentForPackage(CharmConfig.GRAMOPHONE);
+            pkg = CharmConfig.GRAMOPHONE;
+        }
+        if (m == null) {
+            m = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC);
+            pkg = null;
+        }
+        try {
+            if (pkg != null) CharmConfig.recordLaunch(this, pkg);
+            startActivity(m.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {}
+    }
+
     /** Orb or side-button hold: open Gemini behind a seamless pixel-matched Orb veil and click Live off the main thread. */
     static boolean openGeminiLive() { return openGeminiLive(null); }
 
@@ -909,9 +1242,11 @@ public class LockService extends AccessibilityService {
         s.hideMessage();
         final int seq = ++s.liveSeq;
         s.liveRetryClicks = 0;
+        s.liveImeBackTried = false;
         s.liveActiveSinceMs = 0L;
         s.liveDeadline = SystemClock.uptimeMillis() + LIVE_WAIT_MS;
         s.geminiSeen = false;
+        if (!isGemini(s.foregroundPkg)) s.snapshotNonGeminiRecordings();
         s.keepScreenOn();
         s.showLiveStatus(anchor);
         s.pendingLaunch = () -> {
@@ -934,6 +1269,7 @@ public class LockService extends AccessibilityService {
     private Runnable pendingRevealLive;
     private long liveDeadline;
     private boolean geminiSeen;
+    private boolean liveImeBackTried;
     private int liveRetryClicks = 0;
     private long liveActiveSinceMs = 0L;
     private LiveTransition liveStatus;
@@ -958,8 +1294,23 @@ public class LockService extends AccessibilityService {
         handler.postDelayed(pendingRevealLive, delayMs);
     }
 
-    /** Closes LatinIME's fullscreen extract editor by clicking its own Done action (never presses Back on Gemini). */
+    /**
+     * Closes Gemini's in-app extract-mode input editor or LatinIME's fullscreen extract editor
+     * so the collapsed input bar (and Live button) returns on screen without leaving Gemini.
+     */
     private boolean dismissExtractEditor() {
+        try {
+            AccessibilityNodeInfo root = geminiRoot();
+            if (root != null) {
+                Rect r = new Rect();
+                List<AccessibilityNodeInfo> checks = root.findAccessibilityNodeInfosByViewId(GEMINI_EXTRACT_DONE_ID);
+                if (checks != null) {
+                    for (AccessibilityNodeInfo btn : checks) {
+                        if (isOnScreen(btn, r) && btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
         try {
             List<AccessibilityWindowInfo> windows = getWindows();
             if (windows == null) return false;
@@ -974,11 +1325,13 @@ public class LockService extends AccessibilityService {
                                 && a.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
                     }
                 }
-                List<AccessibilityNodeInfo> done = r.findAccessibilityNodeInfosByText("Done");
-                if (done != null) {
-                    for (AccessibilityNodeInfo d : done) {
-                        if (d != null && d.isVisibleToUser() && d.isEnabled() && d.isClickable()
-                                && d.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                for (String doneLabel : new String[]{"Done", "完了"}) {
+                    List<AccessibilityNodeInfo> done = r.findAccessibilityNodeInfosByText(doneLabel);
+                    if (done != null) {
+                        for (AccessibilityNodeInfo d : done) {
+                            if (d != null && d.isVisibleToUser() && d.isEnabled() && d.isClickable()
+                                    && d.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                        }
                     }
                 }
             }
@@ -1048,14 +1401,28 @@ public class LockService extends AccessibilityService {
             handler.post(() -> { if (seq == liveSeq) scheduleRevealLive(seq, 140L); });
             return;
         }
-        AudioManager am = getSystemService(AudioManager.class);
-        if (gemini && am != null && !am.getActiveRecordingConfigurations().isEmpty()) {
-            handler.post(() -> {
-                if (seq != liveSeq) return;
-                fadeLiveStatus();
-                stopLiveWaitKeepFade();
-            });
-            return;
+        if (gemini) {
+            if (dismissExtractEditor()) {
+                handler.post(() -> { if (seq == liveSeq) scheduleLiveTry(seq, 220L); });
+                return;
+            }
+            if (imeTopPx() > 0 && !liveImeBackTried) {
+                liveImeBackTried = true;
+                handler.post(() -> {
+                    if (seq != liveSeq) return;
+                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    scheduleLiveTry(seq, 260L);
+                });
+                return;
+            }
+            if (geminiLiveActive()) {
+                handler.post(() -> {
+                    if (seq != liveSeq) return;
+                    fadeLiveStatus();
+                    stopLiveWaitKeepFade();
+                });
+                return;
+            }
         }
         long now = SystemClock.uptimeMillis();
         if (now < liveDeadline) {
@@ -1067,7 +1434,7 @@ public class LockService extends AccessibilityService {
         handler.post(() -> {
             if (seq != liveSeq) return;
             Haptics.play(LockService.this, "confirm");
-            showMessage(geminiSeen ? "Live didn't start\nTap Gemini's Live button" : "Gemini didn't open\nTry the orb again");
+            showMessage(getString(geminiSeen ? R.string.msg_live_not_started : R.string.msg_gemini_not_opened));
             stopLiveWait();
         });
     }
@@ -1223,7 +1590,10 @@ public class LockService extends AccessibilityService {
             }
         }
         if (live == null) {
-            live = findByDescription(root, "Open Gemini Live", 0, liveBounds);
+            for (String desc : new String[]{"Open Gemini Live", "Gemini Live を開く", "Gemini Liveを開く", "Gemini Live に切り替え"}) {
+                live = findByDescription(root, desc, 0, liveBounds);
+                if (live != null) break;
+            }
         }
         if (live == null) return false;
         if (Log.isLoggable(TAG, Log.DEBUG)) {

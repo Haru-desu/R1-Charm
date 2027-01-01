@@ -22,8 +22,19 @@ jobs:
           bash -n scripts/preflight.sh
           sh -n scripts/r1_button.sh
           mkdir -p "$RUNNER_TEMP/tests"
-          javac -d "$RUNNER_TEMP/tests" android-launcher/src/com/charm/launcher/WheelPolicy.java android-launcher/tests/WheelPolicyTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/tests" \
+            android-launcher/src/com/charm/launcher/WheelPolicy.java \
+            android-launcher/src/com/charm/launcher/AppOrdering.java \
+            android-launcher/src/com/charm/launcher/SideButtonPolicy.java \
+            android-launcher/src/com/charm/launcher/ThemeSpec.java \
+            android-launcher/tests/WheelPolicyTest.java \
+            android-launcher/tests/AppOrderingTest.java \
+            android-launcher/tests/SideButtonPolicyTest.java \
+            android-launcher/tests/ThemeSpecTest.java
           java -ea -cp "$RUNNER_TEMP/tests" com.charm.launcher.WheelPolicyTest
+          java -ea -cp "$RUNNER_TEMP/tests" com.charm.launcher.AppOrderingTest
+          java -ea -cp "$RUNNER_TEMP/tests" com.charm.launcher.SideButtonPolicyTest
+          java -ea -cp "$RUNNER_TEMP/tests" com.charm.launcher.ThemeSpecTest
       - name: Build and verify with a disposable key
         run: |
           set -euo pipefail

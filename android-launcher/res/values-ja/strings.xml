@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">R1 Charm</string>
+    <string name="accessibility_service_description">R1のスクロールホイール、サイドボタン、アプリのクイック起動を制御します。</string>
+
+    <!-- Home watch face -->
+    <string name="date_format">M月d日(E)</string>
+    <string name="offline">オフライン</string>
+    <string name="cd_next_event">次の予定</string>
+    <string name="cd_next_alarm">次のアラーム</string>
+    <string name="cd_open_gemini_live">Gemini Liveを開く</string>
+    <string name="alarm_may_not_ring">%1$s · 鳴らない可能性</string>
+    <string name="cd_hold_indicator">長押し設定: %1$s</string>
+    <string name="home_tile_live_sub">Live自動起動</string>
+    <string name="home_tile_hold_tag">長押し中</string>
+    <string name="home_tile_hold_hint">長押しで変更</string>
+    <string name="volume_pct">%1$d%%</string>
+    <string name="volume_muted">ミュート</string>
+    <string name="cd_volume_down">音量を下げる</string>
+    <string name="cd_volume_up">音量を上げる</string>
+    <string name="cd_volume_panel">音量パネルを開く（長押しでミュート）</string>
+    <string name="cd_android_settings">Androidの設定</string>
+
+    <!-- Left adaptive rail pill -->
+    <string name="buttons_off">ボタン無効</string>
+    <string name="cd_buttons_off">ボタン無効、タップして有効化</string>
+    <string name="notice_one">新着 1件</string>
+    <string name="notice_many">新着 %1$d件</string>
+    <string name="cd_notice_one">新着通知 1件</string>
+    <string name="cd_notice_many">新着通知 %1$d件</string>
+    <string name="cd_bt_audio">Bluetoothオーディオ: %1$s</string>
+    <string name="alerts">通知</string>
+    <string name="cd_notifications">通知</string>
+    <string name="camera">カメラ</string>
+    <string name="cd_camera_selfie">カメラ（長押しで自撮り）</string>
+
+    <!-- Quick dock tiles & bottom rail -->
+    <string name="music">音楽</string>
+    <string name="music_sub_yt">YT Music</string>
+    <string name="music_sub_audio">オーディオ</string>
+    <string name="camera_sub_selfie">長押しで自撮り</string>
+    <string name="apps">アプリ</string>
+    <string name="cd_quick_settings">クイック設定</string>
+    <string name="cd_back">戻る</string>
+
+    <!-- Media mini-player -->
+    <string name="media_playing">再生中</string>
+    <string name="media_paused">一時停止</string>
+    <string name="media_artist_state">%1$s · %2$s</string>
+    <string name="cd_play_pause">再生または一時停止</string>
+    <string name="cd_play">再生</string>
+    <string name="cd_pause">一時停止</string>
+
+    <!-- Apps wheel -->
+    <string name="loading_apps">アプリを読み込み中</string>
+    <string name="badge_long_press">長押し</string>
+    <string name="sort_chip_recent">最近順</string>
+    <string name="sort_chip_name">名前順</string>
+    <string name="settings_btn">設定</string>
+
+    <!-- At-a-glance (Calendar / Alarm / Bluetooth) -->
+    <string name="glance_event_default">予定</string>
+    <string name="glance_now">現在 · %1$s</string>
+    <string name="glance_in_min">%1$d分後 · %2$s</string>
+    <string name="glance_tomorrow_prefix">明日 </string>
+    <string name="glance_alarm">アラーム %1$s</string>
+    <string name="glance_headphones_default">ヘッドホン</string>
+
+    <!-- Camera & Gemini Live status messages -->
+    <string name="toast_selfie_hint">自撮りにはカメラの切り替えボタンを使ってください</string>
+    <string name="toast_camera_unavailable">カメラを起動できません</string>
+    <string name="msg_live_not_started">Liveを開始できませんでした\nGeminiのLiveボタンをタップしてください</string>
+    <string name="msg_gemini_not_opened">Geminiを開けませんでした\nもう一度お試しください</string>
+
+    <!-- R1 Charm settings & button/tile customization -->
+    <string name="long_press_btn">長押し</string>
+    <string name="cd_long_press_btn">長押しで起動するアプリを選択</string>
+    <string name="long_press_title">長押し起動</string>
+    <string name="long_press_current">現在: %1$s</string>
+    <string name="long_press_gemini_live">Gemini Live</string>
+    <string name="long_press_gemini_live_sub">Gemini Liveを自動起動</string>
+    <string name="toast_long_press_set">長押し設定: %1$s</string>
+    <string name="msg_long_press_app_missing">アプリが見つかりません\nR1 Charmで再設定してください</string>
+
+    <string name="settings_title">R1 Charm 設定</string>
+    <string name="cat_home_title">ホーム・見た目</string>
+    <string name="cat_buttons_title">ボタン・ホイール</string>
+    <string name="cat_apps_title">アプリ一覧・アイコン</string>
+    <string name="summary_lock_on">ロックON</string>
+    <string name="summary_lock_off">ロックOFF</string>
+    <string name="summary_haptic_fmt">振動: %1$s</string>
+    <string name="summary_custom_icons_fmt">カスタム %1$d件</string>
+    <string name="setting_haptic_strength">振動の強さ</string>
+    <string name="haptic_weak">弱</string>
+    <string name="haptic_medium">標準</string>
+    <string name="haptic_strong">強</string>
+    <string name="setting_custom_icons">カスタムアイコン</string>
+    <string name="custom_icon_hint">タップで画像選択・長押しで元に戻す</string>
+    <string name="custom_icon_active_sub">カスタム設定中（長押しで解除）</string>
+    <string name="toast_custom_icon_saved">アイコン設定: %1$s</string>
+    <string name="toast_custom_icon_reset">元のアイコンに戻しました: %1$s</string>
+    <string name="toast_custom_icon_failed">画像を読み込めませんでした</string>
+    <string name="section_buttons">ボタン・ホイール</string>
+    <string name="section_home">ホーム・画面</string>
+    <string name="section_apps">アプリ一覧</string>
+    <string name="setting_long_press">長押し</string>
+    <string name="setting_double_press">ダブル押し</string>
+    <string name="setting_triple_press">トリプル押し</string>
+    <string name="setting_hold_on_release">離した瞬間に長押し判定</string>
+    <string name="setting_hold_wheel_up">長押し＋ホイール上</string>
+    <string name="setting_hold_wheel_down">長押し＋ホイール下</string>
+    <string name="value_disabled_fmt">無効 (%1$s)</string>
+    <string name="setting_hold_ms">長押し判定</string>
+    <string name="setting_multi_tap_ms">連打判定</string>
+    <string name="setting_wheel_mode">ホイール(他アプリ)</string>
+    <string name="wheel_mode_volume">音量ボタン</string>
+    <string name="wheel_mode_scroll">スクロール</string>
+    <string name="setting_home_slot">ホーム枠 %1$d</string>
+    <string name="setting_home_hero">時計横のお気に入り</string>
+    <string name="setting_home_lock">ホーム配置ロック</string>
+    <string name="setting_theme">テーマカラー</string>
+    <string name="theme_dark">ダーク</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_midnight">ミッドナイト</string>
+    <string name="theme_warm">ウォーム</string>
+    <string name="theme_rabbit">ラビットオレンジ</string>
+    <string name="theme_picker_hint">タップで適用・外部テーマは長押しで削除</string>
+    <string name="section_external_themes">読み込み済みテーマ</string>
+    <string name="section_theme_io">外部テーマ (JSON)</string>
+    <string name="theme_external_sub">JSONテーマ（長押しで削除）</string>
+    <string name="action_import_theme">JSONテーマを読み込む</string>
+    <string name="action_export_theme">現在のテーマを書き出し</string>
+    <string name="toast_theme_imported">テーマ読み込み: %1$s</string>
+    <string name="toast_theme_import_failed">JSONテーマを読み込めませんでした</string>
+    <string name="toast_theme_exported">テーマをJSON書き出ししました</string>
+    <string name="toast_theme_export_failed">テーマを書き出せませんでした</string>
+    <string name="toast_theme_deleted">テーマを削除しました: %1$s</string>
+    <string name="section_grid_slots">3×3 ホームアイコン</string>
+    <string name="toast_home_locked">ホーム配置はロック中です（設定で解除）</string>
+    <string name="setting_stay_awake">起きてて (15分)</string>
+    <string name="setting_sort_mode">並び順</string>
+    <string name="sort_recent">最近使った順</string>
+    <string name="sort_name">名前順</string>
+    <string name="setting_pins">推しアプリ (★)</string>
+    <string name="setting_hidden">非表示アプリ</string>
+    <string name="count_items">%1$d件</string>
+
+    <string name="action_quick_settings">クイック設定</string>
+    <string name="action_notifications">通知</string>
+    <string name="action_recents">最近のアプリ</string>
+    <string name="action_back">戻る</string>
+    <string name="action_volume">音量パネル</string>
+    <string name="action_screenshot">スクリーンショット</string>
+    <string name="action_sleep">画面オフ</string>
+    <string name="action_none">なし</string>
+    <string name="stay_awake">起きてて</string>
+    <string name="state_on">ON</string>
+    <string name="state_off">OFF</string>
+    <string name="msg_stay_awake_on">起きててモード ON（15分）</string>
+    <string name="msg_stay_awake_off">起きててモード OFF</string>
+
+    <string name="picker_title_double">ダブル押し</string>
+    <string name="picker_title_triple">トリプル押し</string>
+    <string name="picker_title_slot">ホーム枠 %1$d</string>
+    <string name="toast_saved">設定: %1$s</string>
+    <string name="toast_pin_added">推し登録: %1$s</string>
+    <string name="toast_pin_removed">推し解除: %1$s</string>
+    <string name="toast_hidden_added">非表示: %1$s</string>
+    <string name="toast_hidden_removed">表示に戻す: %1$s</string>
+    <string name="ms_unit">%1$d ms</string>
+</resources>

@@ -1,0 +1,11 @@
+{
+  "name": "レトロクリーム",
+  "light": true,
+  "bg": "#F4EFE1",
+  "tile": "#FBF8F0",
+  "tileHigh": "#E9E1CC",
+  "border": "#C9BE9F",
+  "primary": "#3D6B47",
+  "text": "#26231C",
+  "textSub": "#665F4F"
+}

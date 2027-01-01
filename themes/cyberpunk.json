@@ -1,0 +1,12 @@
+{
+  "name": "サイバーパンク",
+  "light": false,
+  "bg": "#090714",
+  "tile": "#151229",
+  "tileHigh": "#221C40",
+  "border": "#3D316B",
+  "primary": "#00E5FF",
+  "secondary": "#FF4FD8",
+  "text": "#F4F2FF",
+  "textSub": "#B5AEDB"
+}

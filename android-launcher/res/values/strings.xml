@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">R1 Charm</string>
+    <string name="accessibility_service_description">Controls the R1 scroll wheel, side button, and quick app launch.</string>
+
+    <!-- Home watch face -->
+    <string name="date_format">EEE, MMM d</string>
+    <string name="offline">Offline</string>
+    <string name="cd_next_event">Next calendar event</string>
+    <string name="cd_next_alarm">Next alarm</string>
+    <string name="cd_open_gemini_live">Open Gemini Live</string>
+    <string name="alarm_may_not_ring">%1$s · may not ring</string>
+    <string name="cd_hold_indicator">Long-press target: %1$s</string>
+    <string name="home_tile_live_sub">Auto Live</string>
+    <string name="home_tile_hold_tag">Hold</string>
+    <string name="home_tile_hold_hint">Hold to change</string>
+    <string name="volume_pct">%1$d%%</string>
+    <string name="volume_muted">Muted</string>
+    <string name="cd_volume_down">Volume down</string>
+    <string name="cd_volume_up">Volume up</string>
+    <string name="cd_volume_panel">Open volume panel, hold to mute</string>
+    <string name="cd_android_settings">Android Settings</string>
+
+    <!-- Left adaptive rail pill -->
+    <string name="buttons_off">Buttons off</string>
+    <string name="cd_buttons_off">Buttons off, tap to turn on</string>
+    <string name="notice_one">1 new</string>
+    <string name="notice_many">%1$d new</string>
+    <string name="cd_notice_one">1 new notification</string>
+    <string name="cd_notice_many">%1$d new notifications</string>
+    <string name="cd_bt_audio">Bluetooth audio: %1$s</string>
+    <string name="alerts">Alerts</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="camera">Camera</string>
+    <string name="cd_camera_selfie">Camera, hold for selfie</string>
+
+    <!-- Quick dock tiles & bottom rail -->
+    <string name="music">Music</string>
+    <string name="music_sub_yt">YT Music</string>
+    <string name="music_sub_audio">Audio</string>
+    <string name="camera_sub_selfie">Hold for selfie</string>
+    <string name="apps">Apps</string>
+    <string name="cd_quick_settings">Quick Settings</string>
+    <string name="cd_back">Back</string>
+
+    <!-- Media mini-player -->
+    <string name="media_playing">Playing</string>
+    <string name="media_paused">Paused</string>
+    <string name="media_artist_state">%1$s · %2$s</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+
+    <!-- Apps wheel -->
+    <string name="loading_apps">Loading apps</string>
+    <string name="badge_long_press">HOLD</string>
+    <string name="sort_chip_recent">Recent</string>
+    <string name="sort_chip_name">A–Z</string>
+    <string name="settings_btn">Settings</string>
+
+    <!-- At-a-glance (Calendar / Alarm / Bluetooth) -->
+    <string name="glance_event_default">Event</string>
+    <string name="glance_now">Now · %1$s</string>
+    <string name="glance_in_min">In %1$d min · %2$s</string>
+    <string name="glance_tomorrow_prefix">Tomorrow </string>
+    <string name="glance_alarm">Alarm %1$s</string>
+    <string name="glance_headphones_default">Headphones</string>
+
+    <!-- Camera & Gemini Live status messages -->
+    <string name="toast_selfie_hint">Use the camera flip button for selfie mode</string>
+    <string name="toast_camera_unavailable">Camera unavailable</string>
+    <string name="msg_live_not_started">Live didn\'t start\nTap Gemini\'s Live button</string>
+    <string name="msg_gemini_not_opened">Gemini didn\'t open\nTry the orb again</string>
+
+    <!-- R1 Charm settings & button/tile customization -->
+    <string name="long_press_btn">Hold</string>
+    <string name="cd_long_press_btn">Choose long-press app</string>
+    <string name="long_press_title">Long-press app</string>
+    <string name="long_press_current">Selected: %1$s</string>
+    <string name="long_press_gemini_live">Gemini Live</string>
+    <string name="long_press_gemini_live_sub">Open Gemini Live automatically</string>
+    <string name="toast_long_press_set">Long-press: %1$s</string>
+    <string name="msg_long_press_app_missing">App unavailable\nChoose another in R1 Charm</string>
+
+    <string name="settings_title">R1 Charm Settings</string>
+    <string name="cat_home_title">Home &amp; Look</string>
+    <string name="cat_buttons_title">Button &amp; Wheel</string>
+    <string name="cat_apps_title">Apps &amp; Icons</string>
+    <string name="summary_lock_on">Lock ON</string>
+    <string name="summary_lock_off">Lock OFF</string>
+    <string name="summary_haptic_fmt">Haptic: %1$s</string>
+    <string name="summary_custom_icons_fmt">Custom %1$d</string>
+    <string name="setting_haptic_strength">Vibration</string>
+    <string name="haptic_weak">Light</string>
+    <string name="haptic_medium">Medium</string>
+    <string name="haptic_strong">Strong</string>
+    <string name="setting_custom_icons">Custom app icons</string>
+    <string name="custom_icon_hint">Tap to pick image · Hold to reset</string>
+    <string name="custom_icon_active_sub">Custom image (hold to reset)</string>
+    <string name="toast_custom_icon_saved">Icon updated: %1$s</string>
+    <string name="toast_custom_icon_reset">Icon reset: %1$s</string>
+    <string name="toast_custom_icon_failed">Could not load image</string>
+    <string name="section_buttons">Button &amp; Wheel</string>
+    <string name="section_home">Home &amp; Display</string>
+    <string name="section_apps">Apps List</string>
+    <string name="setting_long_press">Long press</string>
+    <string name="setting_double_press">Double press</string>
+    <string name="setting_triple_press">Triple press</string>
+    <string name="setting_hold_on_release">Long press on release</string>
+    <string name="setting_hold_wheel_up">Hold + Wheel up</string>
+    <string name="setting_hold_wheel_down">Hold + Wheel down</string>
+    <string name="value_disabled_fmt">OFF (%1$s)</string>
+    <string name="setting_hold_ms">Hold delay</string>
+    <string name="setting_multi_tap_ms">Multi-tap window</string>
+    <string name="setting_wheel_mode">Wheel in apps</string>
+    <string name="wheel_mode_volume">Volume keys</string>
+    <string name="wheel_mode_scroll">Scroll</string>
+    <string name="setting_home_slot">Home tile %1$d</string>
+    <string name="setting_home_hero">Favorite slot (beside clock)</string>
+    <string name="setting_home_lock">Lock home layout</string>
+    <string name="setting_theme">Color theme</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_midnight">Midnight</string>
+    <string name="theme_warm">Warm</string>
+    <string name="theme_rabbit">Rabbit Orange</string>
+    <string name="theme_picker_hint">Tap to apply · Hold custom theme to delete</string>
+    <string name="section_external_themes">Imported Themes</string>
+    <string name="section_theme_io">External JSON Theme</string>
+    <string name="theme_external_sub">JSON theme (hold to delete)</string>
+    <string name="action_import_theme">Import theme file</string>
+    <string name="action_export_theme">Export current theme</string>
+    <string name="toast_theme_imported">Theme imported: %1$s</string>
+    <string name="toast_theme_import_failed">Invalid theme JSON</string>
+    <string name="toast_theme_exported">Theme JSON exported</string>
+    <string name="toast_theme_export_failed">Could not export theme</string>
+    <string name="toast_theme_deleted">Theme deleted: %1$s</string>
+    <string name="section_grid_slots">3×3 Home Icons</string>
+    <string name="toast_home_locked">Home layout is locked (unlock in Settings)</string>
+    <string name="setting_stay_awake">Stay awake (15m)</string>
+    <string name="setting_sort_mode">Sort order</string>
+    <string name="sort_recent">Recent first</string>
+    <string name="sort_name">Alphabetical</string>
+    <string name="setting_pins">Favorite apps (★)</string>
+    <string name="setting_hidden">Hidden apps</string>
+    <string name="count_items">%1$d</string>
+
+    <string name="action_quick_settings">Quick Settings</string>
+    <string name="action_notifications">Notifications</string>
+    <string name="action_recents">Recent apps</string>
+    <string name="action_back">Back</string>
+    <string name="action_volume">Volume panel</string>
+    <string name="action_screenshot">Screenshot</string>
+    <string name="action_sleep">Screen off</string>
+    <string name="action_none">None</string>
+    <string name="stay_awake">Stay awake</string>
+    <string name="state_on">ON</string>
+    <string name="state_off">OFF</string>
+    <string name="msg_stay_awake_on">Stay awake ON (15 min)</string>
+    <string name="msg_stay_awake_off">Stay awake OFF</string>
+
+    <string name="picker_title_double">Double press</string>
+    <string name="picker_title_triple">Triple press</string>
+    <string name="picker_title_slot">Home tile %1$d</string>
+    <string name="toast_saved">Saved: %1$s</string>
+    <string name="toast_pin_added">Pinned: %1$s</string>
+    <string name="toast_pin_removed">Unpinned: %1$s</string>
+    <string name="toast_hidden_added">Hidden: %1$s</string>
+    <string name="toast_hidden_removed">Shown: %1$s</string>
+    <string name="ms_unit">%1$d ms</string>
+</resources>
