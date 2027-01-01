@@ -40,7 +40,7 @@
 - **Custom app icons**: Pick any gallery image or screenshot for any app — automatically center-cropped into a crisp rounded-square Home icon and circular Apps wheel icon (long-press to reset).
 - **2-level Settings & in-app Language switcher**: Clean 3-category top menu (`Home & Look`, `Button & Wheel`, `Apps & Icons`) with Android 13+ `LocaleManager` switching between `System default`, `日本語`, and `English`.
 - **Wheel-driven Apps list**: Toggle `Recent first` / `A–Z`, star favorites (`★`), hide unwanted apps, and see the active `HOLD` badge.
-- **Android default camera & Gemini Live auto-handoff**: Launches Android's configured default camera (`STILL_IMAGE_CAMERA`, e.g. Open Camera) and improves Gemini Live auto-tap reliability.
+- **Android default camera & Gemini Live auto-handoff (with dedicated Live badge)**: Launches Android's configured default camera (`STILL_IMAGE_CAMERA`, e.g. Open Camera) and improves Gemini Live auto-tap reliability. On the Home grid, the **Gemini Live** shortcut automatically displays a blue **voice-wave badge** in the bottom-right corner so you can tell Gemini Live and regular Gemini apart at a glance even when placed side by side.
 
 ---
 
