@@ -1,6 +1,7 @@
 package com.charm.launcher;
 
 import android.app.Activity;
+import android.app.LocaleManager;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -20,6 +21,7 @@ import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.LocaleList;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -1504,9 +1506,50 @@ public class MainActivity extends Activity implements HoneycombView.Listener, Lo
         parent.addView(card, lp);
     }
 
+    private String currentAppLanguageTag() {
+        try {
+            LocaleManager lm = getSystemService(LocaleManager.class);
+            if (lm != null) {
+                LocaleList list = lm.getApplicationLocales();
+                if (list != null && !list.isEmpty()) {
+                    String lang = list.get(0).getLanguage();
+                    if ("ja".equalsIgnoreCase(lang)) return "ja";
+                    if ("en".equalsIgnoreCase(lang)) return "en";
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private String languageLabel(String tag) {
+        if ("ja".equals(tag)) return getString(R.string.lang_ja);
+        if ("en".equals(tag)) return getString(R.string.lang_en);
+        return getString(R.string.lang_system);
+    }
+
+    private void cycleAppLanguage() {
+        String cur = currentAppLanguageTag();
+        String nextTag = cur.isEmpty() ? "ja" : "ja".equals(cur) ? "en" : "";
+        try {
+            LocaleManager lm = getSystemService(LocaleManager.class);
+            if (lm != null) {
+                LocaleList nextList = nextTag.isEmpty()
+                        ? LocaleList.getEmptyLocaleList()
+                        : LocaleList.forLanguageTags(nextTag);
+                lm.setApplicationLocales(nextList);
+                Haptics.play(this, "confirm");
+                return;
+            }
+        } catch (Exception ignored) {}
+        Toast.makeText(this, R.string.toast_lang_unavailable, Toast.LENGTH_SHORT).show();
+    }
+
     private void populateHomeSettings() {
         addSettingRow(settingsList, getString(R.string.setting_theme),
                 activeThemeLabel(), () -> openPickerFor(PICKER_SLOT_THEME, true));
+
+        addSettingRow(settingsList, getString(R.string.setting_language),
+                languageLabel(currentAppLanguageTag()), this::cycleAppLanguage);
 
         boolean locked = CharmConfig.isHomeLocked(this);
         addSettingRow(settingsList, getString(R.string.setting_home_lock),

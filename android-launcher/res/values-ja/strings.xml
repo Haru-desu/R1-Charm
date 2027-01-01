@@ -119,6 +119,11 @@
     <string name="setting_home_hero">時計横のお気に入り</string>
     <string name="setting_home_lock">ホーム配置ロック</string>
     <string name="setting_theme">テーマカラー</string>
+    <string name="setting_language">言語 / Language</string>
+    <string name="lang_system">システム連動</string>
+    <string name="lang_ja">日本語</string>
+    <string name="lang_en">English</string>
+    <string name="toast_lang_unavailable">Android設定から言語を変更してください</string>
     <string name="theme_dark">ダーク</string>
     <string name="theme_light">ライト</string>
     <string name="theme_midnight">ミッドナイト</string>
